@@ -32,11 +32,11 @@ file; the code is at `github.com/emberian/<name>`.
 | dislocation | glide in a fixed crystal | the growth front, a collision catalogue, topological capacity, real molecular dynamics |
 | toposophy | a table audited | a first-principles optimiser in place of the table; phonon runs |
 | saltwater | one dead design studied closely | brine phase data, mist heating, a flowing-fuel benchmark |
+| strongfield | a nine-decimal match on field-free rows | the match extended to a tilted, gauge-shifted row; a complete Landau basis; a lab route |
 | noreaction | a bubble moved by hand | exotic matter given its own equations and evolved: the bubble disperses |
 | starkeeper | lore refuted in Python | a real stellar code with seismology, flyby ensembles, structures |
 | sentient-rights | hand-written rules | restarted on a new programme: games between unequal minds |
 
-`strongfield` is still being harvested.
 
 ## Mathematics, logic and languages
 
@@ -144,6 +144,17 @@ droplet heat exchange holds the vapour within a fraction of a kelvin of the liqu
 published flowing-fuel benchmark is reproduced to within its spread. *Seen:* those figures in the data files.
 *Open:* the number the survey asked for, energy deposited at criticality for a reflected design, still does not
 exist. Astra and Devin declined the critical-sizing parts of this work.
+
+**strongfield.** The benchmark match now covers all nine published rows to better than 5e-10, including a tilted,
+translated, gauge-shifted one, which is the test of the field-dependent part the review asked for. A complete
+Landau-level basis with nuclei anywhere in three dimensions was written for the range from 1 to 1000 atomic field
+units: the hydrogen atom matches its reference to about 1e-5. Two blind reviewers independently proposed the same
+laboratory route: a pair of donors in gallium arsenide at about 15 tesla is in the "strong field" regime, with a
+bond of about 2 kelvin visible in the far infrared. *Seen:* the run logs and 46 result checkpoints. *Open:* the
+helium dimer across the field is still a quarter of a millihartree off and the eigensolver reports non-convergence
+even when exact; tilted molecules in the new basis come out below their references, which is a bug or a convention
+mismatch; and the result the project is framed around, the first reaction barrier in a strong field, still does
+not exist: that branch has never compiled.
 
 **noreaction.** The accelerating bubble was redone with a matter model that has its own action, evolved from rest
 on generated numerical-relativity code across three grids. "Replacing prescribed Alcubierre/Van Den Broeck
