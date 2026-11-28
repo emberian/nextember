@@ -6,6 +6,8 @@ What to explore next: a working collection, not a plan.
   science fiction on 2026-11-27 to find things that were proposed and never built. Each catalogue gives its
   finds with a source thread and a quote. `crawl/00-BRIEF.md` is what they were asked; `crawl/briefs/` holds
   each run's hunting ground. Dates, counts and later-literature claims outside the quotes are unchecked.
+- `wave1/` : where eighteen terminals got to in their first evening on the ideas above: each one's own list of what
+  is still horseshit, its README, and a summary of what the eighteen lists have in common. Start at `wave1/README.md`.
 - `notes/READING.md` : the coordinator's index of every catalogue, with what recurs across them.
 - `substrate/` : round two, each family asked what machinery the finds share and what that asks of obend or its successor.
 - `symposium/` : three families' monographs on a narrower question asked earlier the same night.
