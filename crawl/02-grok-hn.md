@@ -832,7 +832,7 @@ Niklaus Wirth's Oberon is not a language that happens to have an operating syste
 
 > Oberon is a bare-metal self-hosted programming system. It is both a language and an OS. ... It is the final development in the career of Niklaus Wirth, the creator of Pascal.
 
-> Unfortunately the availability of modern implementations for the Wirthian languages leaves something to be desired. The only implementations that cover both 64-bit platforms and any semblance of cross-platform support is the Vishap Ob
+> Unfortunately the availability of modern implementations for the Wirthian languages leaves something to be desired.
 
 **Why it did not happen then.** The commercial path was Pascal-the-language on other people's operating systems, which is a success that abandoned the original ambition. Oberon kept the ambition and lost the audience. A system one person can hold does not have a constituency inside a planetary ecosystem (find 40). It has a book, a compiler, and a machine, and those three drifted.
 
@@ -1002,7 +1002,7 @@ LambdaMOO proved that a shared text world could be a social place, and that the 
 
 **Source:** cmrdporcupine, 2023-09-23, [37625860](https://news.ycombinator.com/item?id=37625860), on [37624400](https://news.ycombinator.com/item?id=37624400).
 
-> Re: world state / transactions -- yeah, basically all I/O and mutations happen in a transactional context, and then at commit time conflicts are resolved
+> Re: world state / transactions -- yeah, basically all I/O and mutations happen in a transactional context, and then at commit time conflicts are resolved; if they're not resolve-able, the transaction is retried in a new state.
 
 **Why it did not happen then.** MUDs shipped the shared world and a lock, or no lock, because the players were few and the tick was the transaction. A real conflict story (two people pick up one object, two edits to one description, a spell and a logout) is a test suite nobody writes down while they are also writing a game. The rewrites that aimed at it stayed small. The comment is an author still in the middle of the aiming.
 
@@ -1075,6 +1075,134 @@ Napier88 was a persistent programming language from St Andrews. Persistence was 
 **A real crack.** A small persistent language, store included. A battery of crashes at ugly moments. After each crash the store either comes back consistent with a named commit, or the run is red. A run that "recovers" by replaying a source dump the test did not provide fails. A corruption the checker cannot see, because the store has no checksum of its own invariants, fails. The object is the crash log. The cry is the oracle. When the log is green, the cry has been answered, which is more than the PDF has.
 
 **What it opens.** A genealogy of persistent languages with one shared ordeal, instead of a sequence of essays. A theorem prover whose UI and whose proofs live in the same store and survive the same crashes, which is the St Andrews combination taken seriously. And a warning, already worded, against calling an implementation a language.
+
+### 61. The image that knows what the source does not
+
+Self's status thread in 2010 is mostly about speed: if Self could go that fast, why not the languages people actually use. One comment under it says the other half, which is the half that still has no answer. In a source-based system you write code that builds a table, and the code runs at startup. In a Smalltalk image, or an image-based Lisp, you build the table and you save the image. The source no longer describes the system. The knowledge is in the snapshot. ENVY and its cousins were attempts to put that knowledge back where a diff can see it. The attempts are not the default. The default is a git repository that cannot build the running world, and a running world that cannot explain itself to git.
+
+**Source:** duncanj, 2010-12-01, [1958583](https://news.ycombinator.com/item?id=1958583), on [1957511](https://news.ycombinator.com/item?id=1957511).
+
+> The problem is that source code is only a fraction of the knowledge contained in the system. In most source-code-based systems, you would write code for building a lookup table, or for reading one from storage. This code would be executed at application startup. In Smalltalk or image-based lisp, you simply make the table and save the image. Unfortunately, the source code now doesn't fully describe the system. Systems like ENVY are intended to provide a process for putting the data in the source.
+
+**Why it did not happen then.** Images lost the distribution war to text. Text diffs, text reviews, text builds. An image is a blessing while one person holds it and a curse the moment two people do. ENVY was the peace treaty and it did not become the air. Self survived as a compiler paper. The image survived as a memory.
+
+**What changed.** A checker can demand a round trip. Start from source. Build the image. Extract a description. Build again. The descriptions match, and a mutation made inside the image is either reflected back into the description or the build is dirty and says so. The labour is the extraction, which is exactly the labour ENVY was reaching for and a swarm can do without having to win a format war.
+
+**A real crack.** A tiny image system. A table built by using the system, not by a startup script. A command that emits a source which, built cold, yields an image whose table matches. A mutation of one cell, then the same command, yields a source whose diff is that cell. A system that can only round-trip by dumping a binary blob fails. The object is the round trip. The fraction duncanj names stops being a fraction when the second build's table is the first build's table.
+
+**What it opens.** Napier88's store, Phantom's objects, and Oberon's whole machine as images that can still be reviewed. A collaboration story for the systems this catalogue keeps proposing, which otherwise die as one person's snapshot. And a Self that is not only a speed legend.
+
+### 62. Storybricks, the needs that were going to run the world, until the game was cancelled
+
+Storybricks was the AI layer meant for EverQuest Next. Designers would hang personality and needs on characters, and the characters would run. The plots would emerge. A 2014 comment, while the deal still looked alive, says it in one breath: Sony has licensed it, designers add the attributes, the NPCs run on their own. The next spring the headline is "Game Over for Storybricks," and the headline has no comments under it. An emergent-story engine died as a licensing announcement. The engine's idea, that a character is a bundle of needs and the plot is what the needs do to each other, did not get a public autopsy with a test suite. It got a cancellation.
+
+**Source:** cpeterso, 2014-10-10, [8439614](https://news.ycombinator.com/item?id=8439614), on [8438690](https://news.ycombinator.com/item?id=8438690). The death notice, 2015-03-08, [9166638](https://news.ycombinator.com/item?id=9166638), title only, no comments in the archive: "Game Over for Storybricks".
+
+> The AI and emergent plots remind me of Storybricks, the AI game tech that Sony has licensed for their "EverQuest Next" game. Designers add personality and need/want attributes to NPCs who then run on their own.
+
+**Why it did not happen then.** The host game was cancelled, and an AI middleware without a host is a demo reel. Emergent plot is also a claim that is painful to test: you have to watch a long time, and then argue about whether the plot was a plot. Nobody published the need-model and a frozen trace of what the needs did. The comment is a reminder. The headline is a tombstone. Between them the system is gone.
+
+**What changed.** Erasmatron's battery (find 17) is the way you test a story system without a hundred-person MMO. Needs and wants are a state vector. "Run on their own" is a trace. A swarm can invent the smallest need-model that still has the property the comment states, and can score it. The cancelled game is not required. The property is.
+
+**A real crack.** A handful of characters, a vector of needs, a shared place, no script. A battery of situations with frozen outcomes that are about the needs (the hungry one goes to the food, the loyal one follows, the two who want the same thing conflict, and the conflict is a commit in the sense of find 56). The same seed, the same trace. A character that only moves because a script named the destination fails. The object is the trace. Emergent is not a mood. Emergent means the destination was not in the input, and the checker can see that it was not.
+
+**What it opens.** Ultima Ratio Regum's histories and a drama manager's verbs as need-models with traces. A cancelled MMO's actual idea, separated from the MMO. And a standard for the next "the characters have personalities" trailer: show the vector, show the trace, or it is a trailer.
+
+### 63. Pie menus, delayed for decades by a patent story
+
+Pie menus are a small idea with a long scar. The selection is a direction, the items sit in a circle, and a person who has learned them is faster than a person reading a linear list. Don Hopkins, on the thirty-year retrospective, answers the question people actually ask, which is why something this old is not the default. A marking-menu patent was advertised, inaccurately in his telling, for decades. He tried to get the advertising stopped. It was not stopped. Competition, including free software, stayed away as collateral damage. The interface lost a generation to a story about a lawsuit. The retrospective is full of people discovering the idea as if it were new, which is what a delay of that kind looks like.
+
+**Source:** DonHopkins, 2018-05-18, [17103627](https://news.ycombinator.com/item?id=17103627), on [17098179](https://news.ycombinator.com/item?id=17098179).
+
+> You are absolutely correct about the patent trolls! Bill Buxton at Alias and his marketing team spread a bunch of inaccurate FUD about their "marking menu patent", which I accidentally discovered and tried to correct and get him to stop doing decades ago, but he refused, and continued to spread FUD. So Alias kept advertising their "patented marking menus" for DECADES, purposefully and successfully discouraging their competition 3D Studio Max, AND many other developers of free and proprietary apps as collateral damage, from adopting them.
+
+**Why it did not happen then.** He says why, and he was in the argument. An interface that might be patented is an interface a company will not ship, and a generation of toolkits shipped rectangles. The research on why direction is faster than reading stayed in papers. The FUD outlived the practical threat, which is how FUD works, and by the time the retrospective was posted the idea was a nostalgia thread plus a few new desktop toys.
+
+**What changed.** The patents in question are old. The measurement is not. A swarm can build the menu and the experiment: same items, pie against list, a scripted pointer that has a learning curve, time and error as the score. The historical claim (direction is the point, self-revelation is the point) becomes a number. Gesture-space, which Hopkins tries to define in the same thread, can be a second object: the space of paths from press to release, with the menu as one partition of that space.
+
+**A real crack.** A pie and a list, same targets, a pointer model with noise and a learning rule. The checker reports time and mis-hits over a curriculum. A pie that wins only when the pointer is perfect fails, because a perfect pointer makes the geometry irrelevant. A menu that is not self-revealing, that requires the gesture to be memorized with no visible items, is a separate condition and must be labeled, because that is the distinction he draws with stroking gestures. The object is the curriculum's table. Adoption is not the score. The table is what the decades of discouragement kept people from publishing as a default.
+
+**What it opens.** A gesture-space with a definition tight enough to test, which is what he asks for in the neighbouring comment. An interface literature whose claims are tables. And a small example of a good idea killed by a story, restored as a measurement, which is a pattern worth being able to see.
+
+### 64. The billiard-ball computer, where a collision is a gate
+
+Fredkin and Toffoli's billiard-ball computer does logic with collisions. Balls enter, they bounce, the pattern of balls that leave is the value of a conservative function, and nothing was erased because nothing stopped. Don Hopkins, listing the reversible-automaton lineage, puts the billiard-ball model next to the Margolus neighborhood and the Ising model as the systems that are actually about physics, as against Life, which is a puzzle. A different commenter, reading Feynman, states the cost that reversibility exacts and that the ball model makes visible: you do not only store the answer, you store the intermediate balls, because a collision that forgets an input is not a collision in this family. The model is a computer you can watch, and it is also a proof that watching is not optional. The intermediates are the computation.
+
+**Source:** DonHopkins, 2017-12-26, [16008474](https://news.ycombinator.com/item?id=16008474), on [16007128](https://news.ycombinator.com/item?id=16007128). scottlocklin, 2017-04-20, [14153688](https://news.ycombinator.com/item?id=14153688), on [14146677](https://news.ycombinator.com/item?id=14146677).
+
+> Billiard Ball cellular automata, proposed and studied by Edward Fredkin and Tommaso Toffoli, are one interesting type of reversible computer.
+
+> I think it's worse than this. You need the intermediate steps as well. So, for every and/or type calculation which looks like multiple inputs one output, you need to keep all the input bits. Feynman has an interesting chapter on this in his lectures on computation, including a cool billiard ball computer (a la Ed Fredkin I think).
+
+**Why it did not happen then.** It is a model in a lecture and a rule in a paper. Building a gate library out of collisions, and then a circuit, and then showing the intermediates are still on the table at the end, is the engineering job again (find 59). People wrote the rule. The circuit, as a thing you can rerun, stayed in figures.
+
+**What changed.** A reversible ledger already wanted by find 13 can be the ball table. A swarm can compile a small circuit onto collisions and check conservation: count the balls, count the momentum in the model's own units, hash the output, and hash the garbage that a real computer would have thrown away and that this one must still hold. Losing a ball is a failed run, not a rendering glitch.
+
+**A real crack.** A billiard-ball gate library and a compiler from a straight-line conservative circuit onto it. For each test vector the output balls match the function, the ball count is constant, and the intermediate balls are still present and sufficient to run the collision backwards to the input. A gate that deletes a ball to make the picture tidier fails. The object is the forward hash and the backward hash. It is the same computer Feynman lectured, with the intermediates forced to stay.
+
+**What it opens.** Merkle's rod logic and Janus as neighboring conservative machines with one conservation checker. A game of physics whose score is a truth table. And a picture of computation in which forgetting is the expensive, visible act, which is the picture Landauer was talking about and almost nobody has played.
+
+---
+
+## The ten I most want to see attempted
+
+1. **The engineer finishes the job** (find 59). A compiler from a small circuit language onto Life or a fixed Wang-tile set, hashes and all. The 1974 shrug is the most honest sentence in the archive about why the good machines were not built. A swarm is the engineer they did not hire. I want the hashes.
+
+2. **The 3-Lisp tower** (find 57). OR written by the user, a probe that does not fire, a log of which level supplied the control form. This is the metareflection programme small enough to watch. I want the probe log on my screen.
+
+3. **Dust theory as a scheduler** (find 19). Three embeddings, one observer transcript, a perverse embedding rejected for a causal edge. Egan's claim becomes a property of an execution. I want the diff.
+
+4. **The Cheela surface** (find 20). A nuclear-statistical table the model is not allowed to invent past, a magnetic geography with a pinned ratio, a body plan that fails if it assumes plumbing it cannot need, a subjective clock against the book's ratio. I want the four comparisons, including the ones the model loses.
+
+5. **The Primer's lattice** (find 18). Competencies as theorems, a learner trace, a patron who forbids a leaf, a path that reaches it anyway. I want the forbidden leaf reached, and the path printed.
+
+6. **The mood-check bound** (find 27). Either an algorithm equivalent to Dwarf Fortress's all-pairs opinions that is faster on a large frozen fortress, or a machine-checked argument that the quadratic work is required. The comment says computer science cannot help. I want that sentence proved or broken, and I want the diff either way.
+
+7. **The 29-state constructor's compiler** (find 29). Organs to a tape, a descendant, a hash of the region the constructor wrote. Painting by hand remains the control, and the control remains tedious. I want the hash of the child.
+
+8. **Friends of Privacy** (find 33). N records, one true, a distinguisher at chance, the subject able to point at the true one with a grant. I want the distinguisher's score next to the subject's proof.
+
+9. **Types on a computation that is already running** (find 31). A stepper that does not need a type, a predicate that classifies a partial term without changing its steps. I want a partial program accepted, and a type that tried to "help" by altering the steps rejected.
+
+10. **Utility fog's frame log** (find 58). A volume, a program, a shape per tick, dead particles, no teleporting. I want a wall that becomes a chair in the number of ticks the program said, and a red tick when it cheats.
+
+These ten are not a roadmap. They are the ten I would start Monday if the only criterion were which result I want to exist.
+
+---
+
+## Threads and corners left for the next hunter
+
+The archive was sampled, not exhausted. Quotes above are from rows that were fetched. These are the places a next pass should open, with the ids that will get you there.
+
+**Don Hopkins is a vein, not a comment.** The 29-state note [22737079](https://news.ycombinator.com/item?id=22737079) is 13,574 characters and this catalogue used the opening. The same author on NeWS, [34305868](https://news.ycombinator.com/item?id=34305868), is a wall about SunDew, PostScript, and a window system written in itself, and the excerpt available here cuts before the sentence that would be the find. Pie menus continue in [17105643](https://news.ycombinator.com/item?id=17105643) ("gesture space," definition cut mid-sentence) and [17106103](https://news.ycombinator.com/item?id=17106103). Billiard-ball lineage is listed at length in [13506300](https://news.ycombinator.com/item?id=13506300). Search `original_author = 'DonHopkins'` and `length(payload)` rather than titles.
+
+**Kragen is the other vein.** Utility fog [3877093](https://news.ycombinator.com/item?id=3877093) is one correction. His Xanadu architecture note is [30915350](https://news.ycombinator.com/item?id=30915350) on [30905524](https://news.ycombinator.com/item?id=30905524). KeyKOS notes are [402588](https://news.ycombinator.com/item?id=402588) and [1340494](https://news.ycombinator.com/item?id=1340494). Mechanical-logic energy is [43850835](https://news.ycombinator.com/item?id=43850835) and [43849682](https://news.ycombinator.com/item?id=43849682). Follow the author, not the keyword.
+
+**Science fiction titles that did not become threads.** "Children of a Dead Earth" is [24458788](https://news.ycombinator.com/item?id=24458788), zero comments. Aurora 4X is [22854921](https://news.ycombinator.com/item?id=22854921), zero comments. Dual Universe's single-shard posts ([12885736](https://news.ycombinator.com/item?id=12885736), [23764415](https://news.ycombinator.com/item?id=23764415)) have zero comments. "Clockwork Rocket" and "electric communities" and "street protocol" had no title hits. "Snow crash" titles mostly will not be the protocol. Search the payload with `hasAllTokens`, not the title. *Anathem* as a token hit book-club notes, not the concent. *Accelerando* hit two short comments, [139549](https://news.ycombinator.com/item?id=139549) and [176205](https://news.ycombinator.com/item?id=176205), the second of which states the bandwidth-between-galaxies claim and deserves a full read.
+
+**Amorphous computing's homepage posts have no discussion.** [4980030](https://news.ycombinator.com/item?id=4980030), [9364809](https://news.ycombinator.com/item?id=9364809), [25376830](https://news.ycombinator.com/item?id=25376830), [43638723](https://news.ycombinator.com/item?id=43638723). The live argument is next door, on story [1072315](https://news.ycombinator.com/item?id=1072315): sketerpot [1073538](https://news.ycombinator.com/item?id=1073538) asks for random delays and a two-bit clock, jacquesm [1073561](https://news.ycombinator.com/item?id=1073561) answers that it has to be built from the gate level and that Life is only the proof it is doable. Abelson's amorphous computing, by that phrase, still needs a comment that states the programme.
+
+**Interactive drama beyond Crawford.** Storybricks' tombstone [9166638](https://news.ycombinator.com/item?id=9166638) has no comments; the living description is cpeterso [8439614](https://news.ycombinator.com/item?id=8439614). A title search for Facade hit the English word. Search Mateas in payloads. Versu as a token collided with "versus." Prom Week was not hunted. LambdaMOO economics: sunir [2794327](https://news.ycombinator.com/item?id=2794327) points at papers and then says the bibliography rotted. Habitat story [37977632](https://news.ycombinator.com/item?id=37977632) returned television criticism in its longest comments; gregw2 [37985240](https://news.ycombinator.com/item?id=37985240) is the one that actually remembers Club Caribe. Krestianstvo's own note is [33122600](https://news.ycombinator.com/item?id=33122600). OpenCobalt's fragmentation is chriswarbo [14050649](https://news.ycombinator.com/item?id=14050649). Croquet's early pointer is Tichy [21740](https://news.ycombinator.com/item?id=21740).
+
+**Explorable explanations and relativity.** Story [16071327](https://news.ycombinator.com/item?id=16071327), jules [16090042](https://news.ycombinator.com/item?id=16090042), is a careful rotation analogy for spacetime and was not made a find because find 53 already took variable-c. Active-essay titles ([1290562](https://news.ycombinator.com/item?id=1290562)) had no comments. The collection post is [12283929](https://news.ycombinator.com/item?id=12283929).
+
+**Operating systems that were names more than threads.** Theseus-the-OS was not separated from the ship of Theseus; story [25741729](https://news.ycombinator.com/item?id=25741729) is philosophy plus a Dynamo JIT aside ([25743558](https://news.ycombinator.com/item?id=25743558)). House, the Haskell OS, had no title hit. QED-manifesto submissions ([19359439](https://news.ycombinator.com/item?id=19359439)) have almost no comments; the labour sentence used here is Someone [4829545](https://news.ycombinator.com/item?id=4829545). Singularity's "source available" note is youdontknowtho [21994270](https://news.ycombinator.com/item?id=21994270). Phantom's full ratchet is kstenerud [30284277](https://news.ycombinator.com/item?id=30284277); the catalogue used the opening sentences.
+
+**Urbit, read for the spec and not the costume.** The sentence used is [6441181](https://news.ycombinator.com/item?id=6441181). ianbicking's list is [27270504](https://news.ycombinator.com/item?id=27270504). Jets as a proof obligation are talked around and not extracted. Stories [8578151](https://news.ycombinator.com/item?id=8578151), [6438320](https://news.ycombinator.com/item?id=6438320), [27268462](https://news.ycombinator.com/item?id=27268462) are mostly the other argument. A `hasToken` filter for jet inside those stories is the next query, not another sort by length.
+
+**Scuttlebutt's long comments are about something else.** Story [16877603](https://news.ycombinator.com/item?id=16877603): zeveb [16880304](https://news.ycombinator.com/item?id=16880304) is SPKI, strypey [16948110](https://news.ycombinator.com/item?id=16948110) is moderation. The protocol sentence used here is adkadskhj [25715868](https://news.ycombinator.com/item?id=25715868) on [25713830](https://news.ycombinator.com/item?id=25713830).
+
+**Soviet cybernetics beyond the two comments used.** Glushkov is aomurphy [11615422](https://news.ycombinator.com/item?id=11615422). Cybersyn is sanxiyn [4683396](https://news.ycombinator.com/item?id=4683396) and draggnar [2862575](https://news.ycombinator.com/item?id=2862575). rdtsc on Gosplan is [10680999](https://news.ycombinator.com/item?id=10680999). The "stillbirth of the Soviet internet" submission is [12201685](https://news.ycombinator.com/item?id=12201685). Story [23987760](https://news.ycombinator.com/item?id=23987760) was mined by length and the long comments were not about the network. A token filter inside that story is still worth doing. Twitter search for "glushkov" returns a different person; do not use it.
+
+**Dynamicland and Victor, the argument about vagueness.** westoncb [15966013](https://news.ycombinator.com/item?id=15966013) on [15962730](https://news.ycombinator.com/item?id=15962730). Uehreka [41449627](https://news.ycombinator.com/item?id=41449627) on why it is not released. jf [41452752](https://news.ycombinator.com/item?id=41452752) is the wish/claim sentence, and the excerpt used stops at the wish; fetch the rest of that comment before quoting past it. Learnable Programming's scale complaint is jules [4578339](https://news.ycombinator.com/item?id=4578339). jerf on the attempted vision is [34489489](https://news.ycombinator.com/item?id=34489489).
+
+**OpenWorm's founder, past the opening.** tgbusbice [36731156](https://news.ycombinator.com/item?id=36731156) continues into hypervectors and a fly connectome. api [36631549](https://news.ycombinator.com/item?id=36631549) continues into why he laughs at uploading. Both are longer than the sentences used.
+
+**Zones, past the budget.** jerf [24869467](https://news.ycombinator.com/item?id=24869467) continues into why the Powers last about ten years. [24872154](https://news.ycombinator.com/item?id=24872154) labels his own gating claim as interpolation. The catalogue used both and left the rest.
+
+**Twitter is a trap on common words.** Computronium, gevulot, Coyotos, and the Meaningness Eurisko thread were real. Dynabook, barrelfish, glushkov, cheela, and flyspeck as bare tokens returned merchandise, fish, a different person, and idiom. Bind `bucket_date`. Demand `NOT startsWith(text, 'RT @')`. Rank rare technical tokens by time, not by likes.
+
+**Method notes that will save the next hunter a day.** `word_count` is often null; filter on `length(payload)`. `parent_hn_id` is only the direct reply; essays live under `story_hn_id`. The longest comment in a story is often off topic; follow a long pull with `hasToken` inside the story. `ORDER BY comment_count` on a title scan returns the famous thread, which is frequently the wrong thread. `embeddings.hackernews_items` was not queried. Kagi was not needed. Scry's `max_seconds` must be an integer. Do not pass a separate limit argument beside a SQL `LIMIT`.
 
 
 
