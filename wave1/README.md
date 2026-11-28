@@ -75,8 +75,8 @@ figure as a claim with an address, not a result.
   it derived an obstruction to its own search.
 - **toposophy** (the physics of very large minds). Tagged every figure in the Orion's Arm scale table as chosen or
   derived and found several slips of ten or more orders. Its phonon "gate model" is a delay line; its
-  network comparison produces a three-way tie because nothing is loaded. *Checked:* one of its own pressure
-  figures was wrong by a factor of fifty mid-run.
+  network comparison produces a three-way tie because nothing is loaded. *Checked by two reviewers:* two pressure figures in its own table are wrong by about
+  seven and twelve times and were never fixed; the second reverses the table's conclusion about that object.
 
 ### Worlds and institutions
 
