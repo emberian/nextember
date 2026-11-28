@@ -1137,6 +1137,34 @@ A newcomer asks the question no hard-SF setting had answered: is P equal to NP i
   can be re-run with 2026 numbers for reversible logic, storage density and error rates.
 - Opens: a living version of a paper that is cited everywhere and has not been recomputed in twenty-five years.
 
+### 81. The Tipler Oracle: a closed baby universe converted wholly to computer, read out through a closing wormhole
+- Source: https://www.orionsarm.com/eg-article/48507a11adbd7. "Tipler Oracles are produced by creating an artificial
+  basement universe of sufficient mass that it is both closed and only able to expand to diameter of a few tens of
+  light-years ... Once the baby universe has been created, it can be used for computation at an ever-increasing level,
+  since the microcosm is still expanding. However the results of this computation must pass through the bottleneck of
+  the wormhole connection, which will eventually close."
+- How far: the design is Tipler's Omega Point run in a bottle: seed assemblers and W-brain nodes into the plasma,
+  compute through expansion and recollapse, extract the answer before the link pinches off. The article says
+  "semi-mythical". Nobody computes the one number that matters: bits out through the throat against operations inside.
+- Building it: a closed Friedmann model with a throat of given area and lifetime. Operations available inside (Lloyd's
+  bound integrated over the interior's history) against Bekenstein-limited bits through the mouth. At the end: the
+  class of problems an Oracle is good for (enormous work, tiny answer: search, proof finding) and its exchange rate.
+- Opens: the cleanest physical model of "a proof you could never have found, but can check": the Oracle can only
+  usefully return certificates.
+
+### 82. Chaos wands: steering instead of predicting, and the cancellation result
+- Source: "Chaos Wand", https://www.orionsarm.com/eg-article/491b0bfd2a85b. "Transapient devised software secretly
+  manipulated stock markets toward results that their builders desired (although too many such attempts by too many
+  parties had the effect of cancelling out the controlling influences of all concerned, returning the system to its
+  'natural' chaotic state)".
+- How far: control of chaos (Ott, Grebogi and Yorke's small-impulse method) promoted to a civilisational technology,
+  with a casual and interesting claim attached: many simultaneous steerers restore the uncontrolled dynamics.
+- Building it: the multi-controller version of chaos control, which is a game: N players each applying bounded nudges
+  to a shared chaotic system toward different targets. Is the parenthesis true? Under what conditions does the
+  system return to its natural measure, and when does one player win?
+- Opens: a theory of contested steering for weather, markets and opinion; find 37 says this is the only kind of
+  control a superintelligence has over such things.
+
 ---
 
 ## The ten I would most want to see attempted
@@ -1177,9 +1205,12 @@ A newcomer asks the question no hard-SF setting had answered: is P equal to NP i
 - **Roughly 10,000 articles are not in the crawl.** The alphabetical index page is
   (`https://www.orionsarm.com/xcms.php?r=oaeg-alpha`, 790 KB in `crawl.pages`) and lists every title; I have 2,014
   article texts from `www.` and 240 more from the bare host `orionsarm.com`, which is a separate host in the crawl
-  with different coverage (1,738 article URLs, about a thousand substantial threads). Notable absences I searched for
-  and did not find as article text: Neogens, Splices, Provolves (the general article), Dynamic Orbital Rings, Tipler
-  Oracle, Basement Universe, Chaos Wand, Wormholes and Causality, Dyson Swarm construction, Engenerator.
+  with different coverage (1,738 article URLs, about a thousand substantial threads). Notable absences (searched by title
+  in both dumps, not found as article text): Neogens, Splices, Provolves (the general article; only "Provolution
+  Timeline" and single-clade pages are there), Vecs (general), Dynamic Orbital Rings, Wormholes and Causality. So the
+  brief's "neogens, provolves, splices, vecs as designed kinds of mind" is covered here only through particular
+  cases (finds 30, 46, 48) and is otherwise unmined. Present but unread: "Engenerator Technology", "Dyson Swarm,
+  Dyson Sphere", "Translogic", "Ideogenesis", "Goal Architecture", "Bespoke Moravec Design", "Vechidai".
 - **Getchell's wormhole PDF past its network section**: the comm-gauge ("Hayward") and "more exotic wormhole phyla"
   sections, and "Traversable Lorentzian Wormholes: An Overview"
   (`https://www.orionsarm.com/fm_store/TraversableLorenzianWormholes-Overview.pdf`), which I did not read.
