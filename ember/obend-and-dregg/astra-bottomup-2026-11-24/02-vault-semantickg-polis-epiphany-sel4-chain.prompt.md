@@ -1,0 +1,6 @@
+Read-only architectural & semantic-chain audit of `/Users/ember/dev/obend` mid-to-upper stack:
+Inspect `lean/Obend/Vault/*` (`Replay`, `Form`, `WorldTree`, `SemidirectGsp`, `CertifiedPartialView`, `IrreversibleOutbox`, `UnifiedDeos`), `lean/Obend/Doc/*`, `lean/Obend/SemanticKG/*`, `lean/Obend/Repair/*` (`UpgradeEnvelope`), `lean/Obend/Polis/*` (`EvidencedOcap`, `ZkBiscuit`, `ZkCapFold`, `CapTP`, `HouyhnhnmMonitor`, `GrainPowerbox`, `EpiphanyCompositor`, `SecureHardwareEnv`), `lean/Obend/OS/*` (`Sel4MicrokitKernel*`, `SmmuDmaConfinement`, `SmmuRadixTables`), and `lean/Obend/Lower/Pancake/*`.
+Audit **END-TO-END SEMANTIC INTERLINKING**:
+1. Trace every place where `SemanticKG`, `EpiphanyCompositor` (Vinge *Rainbows End* living screenshots & localized metaverse views), `CapTP`/`Polis`, `Vault`, and `OS/Sel4MicrokitKernel` define disconnected local record/event types instead of refining one shared `Core4` + `Vault` + `Cap` state space down to `Lower/Pancake` word-memory & `seL4` protection domains!
+2. Also identify the biggest structural performance bottlenecks ("performance clownshoes" where pure-Lean functional representations block sub-millisecond native/mmap/zero-copy execution) and how `Lower/Pancake` + `crates/obend-ffi` / `obend-sandbox` should replace them cleanly.
+3. Produce a concrete, `file:line`-cited unification & performance roadmap.

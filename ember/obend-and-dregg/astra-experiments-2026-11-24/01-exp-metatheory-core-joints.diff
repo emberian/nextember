@@ -1,0 +1,1314 @@
+diff --git a/lean/Obend/Apps/SiliconKernelVerilator.lean b/lean/Obend/Apps/SiliconKernelVerilator.lean
+index 9289e64c..5bc429c7 100644
+--- a/lean/Obend/Apps/SiliconKernelVerilator.lean
++++ b/lean/Obend/Apps/SiliconKernelVerilator.lean
+@@ -145,6 +145,7 @@ theorem siliconKernelBundle_crossPackage_cone_survives :
+       (.get Cc.object target ≈b instantiate Frame (.get Cc.object m)) →
+       (.get (linkComposition Cc L).object target ≈b instantiate Frame (.get (linkComposition Cc L).object m)) →
+       (linkComposition Cc L).closedB = true →
++      emittedMember (linkComposition Cc L) target = some defItem →
+       holdsAt v' (rebindEquivPin cert (memberConePin Cc m)) = true →
+       (∀ m' ∈ slotReadCone (linkComposition Cc L) target, m' ≠ m →
+         holdsAt v' (memberConePin (linkComposition Cc L) m') = true) →
+@@ -165,9 +166,9 @@ theorem siliconKernelBundle_crossPackage_cone_survives :
+   refine ⟨coneSupports_linkComposition_of_disjoint Cc Lc ["zone3LutEval", "zone4KernelGate"] hflat_c hdisj_c1,
+           coneSupports_linkComposition_of_disjoint Cc zone1BypassOnlyLayer
+             (slotReadCone Cc "zone3LutEval") hflat_z1 hdisj_c2, ?_⟩
+-  intro objectName target m L defItem v' o c s cert Frame htb htl hcl hpin hrest htu htr
++  intro objectName target m L defItem v' o c s cert Frame htb htl hcl hdef hpin hrest htu htr
+   have hreb := @crossPackage_bEquiv_rebinds_slot_usable objectName target m Cc L defItem v' o c s
+-    cert Frame htb htl hcl hpin hrest htu htr
++    cert Frame htb htl hcl hdef hpin hrest htu htr
+   exact ⟨rebindEquivPin_memberConePin cert, hreb.2.1, hreb.2.2.1, hreb.2.2.2.1, hreb.2.2.2.2⟩
+ 
+ /-! ## 2. Synthesizable `silicon_elab_top` (`emitModuleSV siliconElabRtlModule`) & Verilator Co-Simulation Model -/
+diff --git a/lean/Obend/Core/MachineReify.lean b/lean/Obend/Core/MachineReify.lean
+index 00f244a7..176f21fb 100644
+--- a/lean/Obend/Core/MachineReify.lean
++++ b/lean/Obend/Core/MachineReify.lean
+@@ -9,6 +9,8 @@ cells, `.update` frame-zipper splitting (`plugStackSplittingUpdates`), bidirecti
+ public import Obend.Core.Machine
+ public import Obend.Core.TermTraverse
+ public import Obend.Equiv.Yields
++import all Obend.Law.Proofs.Claim
++import Obend.Law.Proofs.Run
+ public section
+ namespace Obend.Core.MachineReify
+ open Obend.Core.Term Obend.Core.Machine Obend.Equiv
+@@ -804,6 +806,82 @@ theorem reifyMachineDag_initial (t : Term) (hClosed : Scoped 0 t) :
+   simp [reifyMachineDag, Machine.initial, controlDeps, collectReachableTopo, dedupAddrs, collectTopoAux,
+     reifyMachineWithOrder, finishStackInScope, buildDagBindings, hclosedIn, forcingShared,
+     reifyStackFrames, letChain, plug, bind, Except.bind, Functor.map, Except.map]
++/-- Pushing the argument frame of a closed application exactly preserves its readback. -/
++theorem reifyMachineDag_initial_app_step (f a : Term) (hf : Scoped 0 f) (ha : Scoped 0 a) :
++    reifyMachineDag (Machine.stepRaw (Machine.initial (.app f a))) = .ok (.app f a) := by
++  have hF := reifyTermUnder_closed 0 [] [] f hf
++  have hA := reifyTermUnder_closed 0 [] [] a ha
++  simp [Machine.initial, Machine.stepRaw, reifyMachineDag, controlDeps, frameDeps,
++    collectReachableTopo, dedupAddrs, collectTopoAux, reifyMachineWithOrder, buildDagBindings,
++    finishStackInScope, forcingShared, reifyStackFrames, reifyNonUpdateFrame, reifyTermInScope,
++    letChain, plug, SourceFrame.plug, hF, hA, pure, Except.pure, bind, Except.bind, Functor.map, Except.map]
++
++/-- A readback may agree literally or after one source step on either side. In particular
++introducing a sharing let can require a backward β step. -/
++private def neighbours (t : Term) : List Term := t :: (Obend.Law.step? t).toList
++
++private theorem neighbours_iequiv {a b : Term} (h : b ∈ neighbours a) : IEquiv a b := by
++  rcases List.mem_cons.mp h with rfl | hn
++  · exact IEquiv.refl _
++  · cases hs : Obend.Law.step? a with
++    | none => simp [hs] at hn
++    | some c =>
++      have he : b = c := by simpa [hs] using hn
++      subst he
++      exact iequiv_of_ahead (Ahead.ofStepsRefl (.next (Obend.Law.step?_sound _ hs) (.refl _)))
++
++def readbacksJoin (a b : Term) : Bool :=
++  (neighbours a).any fun x => (neighbours b).any (Obend.Law.termEq x)
++
++/-- Every source reduction has a witness at the reduced term. -/
++theorem readbacksJoin_of_step {a b : Term} (h : Step a b) : readbacksJoin a b = true := by
++  apply List.any_eq_true.mpr
++  refine ⟨b, List.mem_cons_of_mem _ (by simp [Obend.Law.step?_complete h]), ?_⟩
++  exact List.any_eq_true.mpr ⟨b, List.mem_cons_self, Obend.Law.termEq_refl _⟩
++
++theorem readbacksJoin_inhabited (n : Nat) : readbacksJoin (.done (.nat n)) (.nat n) = true :=
++  readbacksJoin_of_step (.done _)
++
++theorem readbacksJoin_sound {a b : Term} (h : readbacksJoin a b = true) : IEquiv a b := by
++  obtain ⟨x, hx, h'⟩ := List.any_eq_true.mp h
++  obtain ⟨y, hy, e⟩ := List.any_eq_true.mp h'
++  cases Obend.Law.termEq_sound e
++  exact (neighbours_iequiv hx).trans (neighbours_iequiv hy).symm
++
++/- The remaining successful-step obligation, in the namespace opened here, is
++
++   ∀ {source a b : Term} {st : State}, Scoped 0 source →
++     Obend.Core.Invariant.Reachable (Machine.initial source) st →
++     reifyMachineDag st = .ok a → reifyMachineDag (Machine.stepRaw st) = .ok b → IEquiv b a.
++
++   An outcome-aware regime additionally needs coverage of successful readback on its
++   represented successors and a separate case for refusal/blackhole. The closed hole below
++   rules out deriving that coverage from source scope and prior readback alone. -/
++
++/-- A dynamically witnessed bridge for actual raw steps, including administrative transitions. -/
++def checkReifiedStep (st : State) (next : State) : Bool :=
++  match reifyMachineDag st, reifyMachineDag next with
++  | .ok a, .ok b => readbacksJoin a b
++  | _, _ => false
++
++theorem reifyMachineDag_step_iequiv {st : State} {a : Term}
++    (h : checkReifiedStep st (Machine.stepRaw st) = true) (ha : reifyMachineDag st = .ok a) :
++    ∃ b, reifyMachineDag (Machine.stepRaw st) = .ok b ∧ IEquiv b a := by
++  unfold checkReifiedStep at h
++  rw [ha] at h
++  cases hb : reifyMachineDag (Machine.stepRaw st) with
++  | error e => simp [hb] at h
++  | ok b => exact ⟨b, rfl, (readbacksJoin_sound (by simpa [hb] using h)).symm⟩
++
++/-- Reifiability of a closed initial program does not imply reifiability after a raw step. -/
++theorem reifyMachineDag_hole_step (n : Nat) :
++    reifyMachineDag (Machine.initial (.hole n [])) = .ok (.hole n []) ∧
++    reifyMachineDag (Machine.stepRaw (Machine.initial (.hole n []))) =
++      .error (.machineRefused .unresolvedHole) := by
++  constructor
++  · exact reifyMachineDag_initial _ (by simp [Scoped, encode, Tree.Scoped, Tree.All])
++  · rfl
++
+ theorem reifyMachineDag_fix_step_iequiv (spec inherited : Term)
+     (hSpec : Scoped 0 spec) (hInh : Scoped 0 inherited) :
+     ∃ t, reifyMachineDag (Machine.stepRaw (Machine.initial (.fix spec inherited))) = .ok t ∧
+diff --git a/lean/Obend/Leaf/Specialize.lean b/lean/Obend/Leaf/Specialize.lean
+index a78cdc40..12e00491 100644
+--- a/lean/Obend/Leaf/Specialize.lean
++++ b/lean/Obend/Leaf/Specialize.lean
+@@ -53,7 +53,7 @@ inductive LeafCell where
+   | object (name : String)
+   deriving Repr
+ 
+-@[expose] instance : DecidableEq LeafCell
++instance : DecidableEq LeafCell
+   | .layer a, .layer b =>
+     if h : a = b then isTrue (h ▸ rfl) else isFalse fun hc => LeafCell.noConfusion hc h
+   | .object a, .object b =>
+@@ -74,7 +74,7 @@ structure LeafView where
+ /-- The world of the specialization slot: each cell pinned to its code at the view's clock; a step
+ moves the clock forward. A support holds when its cell holds the code it pinned (`termEq`, so the
+ pin is exact: no collision disjunct is owed). -/
+-@[expose] instance : World LeafView LeafPin where
++instance : World LeafView LeafPin where
+   Cell := LeafCell
+   Pin := Nat × Option Term
+   cell := LeafPin.cell
+@@ -145,12 +145,26 @@ abbrev viewOf (clock : Nat) (name : String) (C : Composition) : LeafView where
+     | .layer k => resolveLayerDecl C k
+     | .object n => if n == name then some C.code else none
+ 
+-/-- The read-support cone of a slot `member` in composition `C`: `member` itself together with
+-all `self`-fields read by its unfolded body `C.symUnfold member` (and 1-hop transitive reads). -/
+-abbrev slotReadCone (C : Composition) (member : String) : List String :=
++/-- Traverse each reachable definition once. The initial queue has one entry and each
++expanded row can enqueue at most its number of projected reads. -/
++@[expose] def collectSlotReads (graph : Std.HashMap String (List String)) :
++    Nat → List String → Std.HashSet String → List String → List String
++  | 0, _, _, acc | _, [], _, acc => acc.reverse
++  | fuel + 1, m :: rest, seen, acc =>
++    if seen.contains m then collectSlotReads graph fuel rest seen acc
++    else collectSlotReads graph fuel (graph.getD m [] ++ rest) (seen.insert m) (m :: acc)
++
++/-- Transitive projected-self dependencies, in first-visit order. As in emittedMember,
++the first vtable entry wins when a name occurs more than once. -/
++@[expose] def slotReadCone (C : Composition) (member : String) : List String :=
+   let direct := selfReads 0 (C.symUnfold member)
+-  let twoHop := (direct.map (fun r => selfReads 0 (C.symUnfold r))).flatten
+-  member :: (direct ++ twoHop)
++  if direct.all (fun m => (selfReads 0 (C.symUnfold m)).isEmpty) then
++    (member :: direct).eraseDups
++  else
++    let (graph, edges) := C.vtable.foldr (fun (m, body) (g, n) =>
++      let reads := selfReads 0 body
++      (g.insert m reads, n + reads.length)) (({} : Std.HashMap String (List String)), 0)
++    collectSlotReads graph (edges + 1) [member] {} []
+ 
+ /-- Pin a single member `m` to its winning provenance layer and symbolic unfolding
+ `⟨.layer (C.provenance m ++ "." ++ m), C.symUnfold m⟩`. -/
+@@ -699,7 +713,7 @@ def specializedJudgeB (B : Book) (pins : List LeafPin) : Bool :=
+ inductive Candidate where
+   /-- the whole-object book `emit comp`, for the object `name` -/
+   | book (name : String) (comp : Composition)
+-  /-- a per-slot specialized definition `defItem` for `member` of `objectName`, pinned ONLY to its read-support cone -/
++  /-- an emitted per-slot definition `defItem` for `member` of `objectName`, pinned ONLY to its read-support cone -/
+   | slotBook (objectName : String) (member : String) (comp : Composition) (defItem : LeafDef)
+   /-- the whole-object book folded under `pins` (`specializeBook (emit comp) pins`, `Obend.Leaf.Static`),
+   for the object `name`; its judge decides that `emit comp`'s dispatcher serves every pin
+@@ -715,15 +729,37 @@ inductive Candidate where
+ - `.machine`: none. -/
+ @[expose] def Candidate.supports : Candidate → List LeafPin
+   | .book name C => ⟨.object name, C.code⟩ :: C.layers.map fun L => ⟨.layer L.name, L.code⟩
+-  | .slotBook _ member C _ => coneSupports C (slotReadCone C member)
++  | .slotBook _ _ C d => coneSupports C (slotReadCone C d.member)
+   | .specialized name C _ => ⟨.object name, C.code⟩ :: C.layers.map fun L => ⟨.layer L.name, L.code⟩
+   | .machine => []
+ 
++/-- Lookup uses the emitted slot order. Static entries have no definition. -/
++def emittedMember (C : Composition) (member : String) : Option LeafDef :=
++  (emit C).defs.find? (·.member == member)
++
++def matchesMember (C : Composition) (member : String) (d : LeafDef) : Bool :=
++  match emittedMember C member with
++  | none => false
++  | some e => e.member == d.member && e.slot == d.slot && decide (e.kind = d.kind) &&
++      e.reads == d.reads && Obend.Law.termEq e.code d.code
++
++private theorem matchesMember_iff (C : Composition) (member : String) (d : LeafDef) :
++    matchesMember C member d = true ↔ emittedMember C member = some d := by
++  cases h : emittedMember C member with
++  | none => simp [matchesMember, h]
++  | some e =>
++    simp only [matchesMember, h, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Option.some.injEq]
++    constructor
++    · rintro ⟨⟨⟨⟨hm, hs⟩, hk⟩, hr⟩, hc⟩
++      have he := termEq_sound' hc; cases e; cases d; simp_all
++    · rintro rfl
++      exact ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, termEq_refl' _⟩
++
+ /-- A book or slotBook is admitted for compositions in the scope of `flatten_sound`; a specialized book
+ when, besides, its dispatcher serves every pin it folded under (`specializedJudgeB`); the machine always. -/
+ @[expose] def Candidate.judge : Candidate → Bool
+   | .book _ C => C.closedB
+-  | .slotBook _ _ C _ => C.closedB
++  | .slotBook _ member C d => C.closedB && matchesMember C member d
+   | .specialized _ C pins => C.closedB && specializedJudgeB (emit C) pins
+   | .machine => true
+ 
+@@ -787,10 +823,38 @@ theorem moved_pin_blocks {v : LeafView} {name : String} {C : Composition} (hj :
+   obtain ⟨d, hr, hpd⟩ := hread
+   exact ⟨d, hr, hpd, (read_blocked_exact specSlot _ _ _ _ hr).2⟩
+ 
++theorem slotBook_judge_iff (name member : String) (C : Composition) (d : LeafDef) :
++    (Candidate.slotBook name member C d).judge = true ↔
++      C.closedB = true ∧ emittedMember C member = some d := by
++  simp only [Candidate.judge, Bool.and_eq_true, matchesMember_iff]
++
++theorem slotBook_supports_of_judge {name member : String} {C : Composition} {d : LeafDef}
++    (h : (Candidate.slotBook name member C d).judge = true) :
++    (Candidate.slotBook name member C d).supports = coneSupports C (slotReadCone C member) := by
++  have he := ((slotBook_judge_iff ..).1 h).2
++  have hn : d.member = member := by
++    have hn := List.find?_some (p := fun e : LeafDef => e.member == member) he
++    exact beq_iff_eq.mp hn
++  simp [Candidate.supports, hn]
++
++/-- A usable candidate supplies the complete definition emitted for the requested member. -/
++theorem slotBook_usable_member_eq {name member : String} {C : Composition} {d : LeafDef}
++    {v : LeafView} (h : specSlot.usable (holdsAt v) (.slotBook name member C d) = true) :
++    emittedMember C member = some d := by
++  have hj := ((usable_iff _ _ _).1 h).1
++  exact (matchesMember_iff C member d).1 (Bool.and_eq_true_iff.mp hj).2
++
++theorem slotBook_forged_def_rejected (name member : String) (C : Composition) (d : LeafDef)
++    (h : emittedMember C member ≠ some d) :
++    (Candidate.slotBook name member C d).judge = false := by
++  cases hj : (Candidate.slotBook name member C d).judge with
++  | false => rfl
++  | true => exact False.elim (h ((matchesMember_iff C member d).1 (Bool.and_eq_true_iff.mp hj).2))
++
+ /-- **A moved pin blocks a `slotBook` by name**: when a support of an admitted `slotBook` does not
+ hold at a view, its read is `.blocked` and names the exact stale cone pins. -/
+ theorem slotBook_moved_pin_blocks {v : LeafView} {name member : String} {C : Composition}
+-    {defItem : LeafDef} (hj : C.closedB = true)
++    {defItem : LeafDef} (hj : (Candidate.slotBook name member C defItem).judge = true)
+     {p : LeafPin} (hp : p ∈ (Candidate.slotBook name member C defItem).supports)
+     (hd : holdsAt v p = false) :
+     ∃ d, specSlot.read (holdsAt v) (some (.slotBook name member C defItem)) =
+@@ -800,7 +864,7 @@ theorem slotBook_moved_pin_blocks {v : LeafView} {name member : String} {C : Com
+     (mem_dead_iff _ _ _ _).2 ⟨hp, hd⟩
+   have hread : ∃ d, specSlot.read (holdsAt v) (some (.slotBook name member C defItem)) =
+       .blocked (.slotBook name member C defItem) d ∧ p ∈ d := by
+-    simp only [Slot.read, Candidate.judge, hj, ite_true]
++    simp only [Slot.read, hj, ite_true]
+     cases hdd : specSlot.dead (holdsAt v) (.slotBook name member C defItem) with
+     | nil => rw [hdd] at hmem; cases hmem
+     | cons g t => exact ⟨g :: t, rfl, hdd ▸ hmem⟩
+diff --git a/lean/Obend/Metatheory/SponsorAndMigration.lean b/lean/Obend/Metatheory/SponsorAndMigration.lean
+index c37bce3a..320d49ef 100644
+--- a/lean/Obend/Metatheory/SponsorAndMigration.lean
++++ b/lean/Obend/Metatheory/SponsorAndMigration.lean
+@@ -212,12 +212,6 @@ private theorem scoped_ifBool_inv {c wt wf : Term} (h : Scoped 0 (.ifBool c wt w
+     List.map, List.all, id_eq, Bool.and_eq_true, and_true] at h
+   exact ⟨(isClosedTerm_iff c).1 h.1, (isClosedTerm_iff wt).1 h.2.1, (isClosedTerm_iff wf).1 h.2.2⟩
+ 
+-private theorem scoped_fix_inv {s i : Term} (h : Scoped 0 (.fix s i)) : Scoped 0 s ∧ Scoped 0 i := by
+-  rw [← isClosedTerm_iff] at h
+-  simp only [isClosedTerm, Obend.Core.TermTraverse.encode, Obend.Core.Traverse.Tree.all,
+-    List.map, List.all, id_eq, Bool.and_eq_true, and_true] at h
+-  exact ⟨(isClosedTerm_iff s).1 h.1, (isClosedTerm_iff i).1 h.2⟩
+-
+ /-- An `ImplementationRegime C` packages:
+     - `lower`: partial compilation from closed `Core.Term` into carrier `C`,
+     - `reify`: sharing-preserving decompilation back into `Core.Term`,
+@@ -235,8 +229,11 @@ structure ImplementationRegime (C : Type) where
+   lower_wf : ∀ (t : Term) (c : C), Scoped 0 t → lower t = some c → wellFormed c
+   lower_reify_iequiv : ∀ (t : Term) (c : C),
+     Scoped 0 t → lower t = some c → ∃ t', reify c = .ok t' ∧ IEquiv t' t
++  /-- Evidence needed to read a metered transition back into the source semantics.
++  This is a proof premise and is never consulted by the execution path. -/
++  readbackCovered : CompositeGrade → C → Prop := fun _ _ => True
+   step_preserves_semantics : ∀ (budget : CompositeGrade) (c : C) (t₁ : Term),
+-    wellFormed c → reify c = .ok t₁ →
++    wellFormed c → reify c = .ok t₁ → readbackCovered budget c →
+     let res := stepMetered budget c
+     wellFormed res.1 ∧ ∃ t₂, reify res.1 = .ok t₂ ∧ IEquiv t₂ t₁
+ 
+@@ -314,7 +311,7 @@ private theorem stepCanonicalTerm_sound {t t' : Term} (hSc : Scoped 0 t)
+     have hCl : isClosedTerm t = true := (isClosedTerm_iff t).2 hSc
+     simp only [hCl, ite_true, Option.some.injEq] at hLow; subst hLow
+     exact ⟨t, rfl, IEquiv.refl t⟩
+-  step_preserves_semantics budget c t₁ hWf hReify := by
++  step_preserves_semantics budget c t₁ hWf hReify _ := by
+     simp only [Except.ok.injEq] at hReify; subst hReify
+     by_cases hc : 1 ≤ budget.cycles
+     · simp only [hc, ite_true]
+@@ -325,70 +322,22 @@ private theorem stepCanonicalTerm_sound {t t' : Term} (hSc : Scoped 0 t)
+         exact ⟨hSc', c', rfl, (iequiv_of_ahead (Ahead.ofStepsRefl (.next hRed (.refl _)))).symm⟩
+     · simp only [hc, ite_false]; exact ⟨hWf, c, rfl, IEquiv.refl c⟩
+ 
+-/-- Step an initial closed `.fix` knot or closed `.binary .add (.nat a) (.nat b)` machine state. -/
++/-- One demand transition. Absorbing controls have no successor to charge. -/
+ def stepMachineKnot (st : State) : Option State :=
+-  match st.heap.toList, st.control, st.stack with
+-  | [], .evaluate (.fix spec inh) [], [] =>
+-      if isClosedTerm (.fix spec inh) then
+-        some (Obend.Core.Machine.stepRaw (Obend.Core.Machine.initial (.fix spec inh)))
+-      else none
+-  | [], .evaluate (.binary .add (.nat a) (.nat b)) [], [] =>
+-      some ⟨#[], .complete (.natural (a + b)), []⟩
+-  | _, _, _ => none
+-
+-private theorem stepMachineKnot_preserves {st st' : State} {t₁ : Term}
+-    (hKnot : stepMachineKnot st = some st')
+-    (hReify : reifyMachineDag st = .ok t₁) :
+-    ∃ t₂, reifyMachineDag st' = .ok t₂ ∧ IEquiv t₂ t₁ := by
+-  rcases st with ⟨heap, ctrl, stk⟩
+-  unfold stepMachineKnot at hKnot
+-  cases hList : heap.toList with
+-  | cons _ _ => simp [hList] at hKnot
+-  | nil =>
+-    have hEmpty : heap = #[] := Array.ext' hList
+-    subst hEmpty
+-    cases ctrl with
+-    | evaluate tm env =>
+-      cases tm with
+-      | fix spec inh =>
+-        cases env with
+-        | cons _ _ => simp at hKnot
+-        | nil =>
+-          cases stk with
+-          | cons _ _ => simp at hKnot
+-          | nil =>
+-            dsimp only at hKnot
+-            by_cases hCl : isClosedTerm (.fix spec inh) = true
+-            · simp only [hCl, ite_true, Option.some.injEq] at hKnot
+-              subst hKnot
+-              have hScFix : Scoped 0 (.fix spec inh) := (isClosedTerm_iff _).1 hCl
+-              obtain ⟨hSpec, hInh⟩ := scoped_fix_inv hScFix
+-              have hInit : reifyMachineDag (Obend.Core.Machine.initial (.fix spec inh)) =
+-                  .ok (.fix spec inh) := reifyMachineDag_initial (.fix spec inh) hScFix
+-              change reifyMachineDag (Obend.Core.Machine.initial (.fix spec inh)) = .ok t₁ at hReify
+-              rw [hInit] at hReify; injection hReify with hEqT; subst hEqT
+-              exact reifyMachineDag_fix_step_iequiv spec inh hSpec hInh
+-            · simp [hCl] at hKnot
+-      | binary op lhs rhs =>
+-        cases op <;> try (simp at hKnot; done)
+-        cases lhs <;> try (simp at hKnot; done)
+-        cases rhs <;> try (simp at hKnot; done)
+-        cases env <;> try (simp at hKnot; done)
+-        cases stk <;> try (simp at hKnot; done)
+-        rename_i a b
+-        simp only [Option.some.injEq] at hKnot; subst hKnot
+-        have hScAdd : Scoped 0 (.binary .add (.nat a) (.nat b)) := (isClosedTerm_iff _).1
+-          (by simp [isClosedTerm, Obend.Core.TermTraverse.encode, Obend.Core.Traverse.Tree.all])
+-        have hInit : reifyMachineDag (Obend.Core.Machine.initial (.binary .add (.nat a) (.nat b))) =
+-            .ok (.binary .add (.nat a) (.nat b)) := reifyMachineDag_initial _ hScAdd
+-        change reifyMachineDag (Obend.Core.Machine.initial (.binary .add (.nat a) (.nat b))) = .ok t₁ at hReify
+-        rw [hInit] at hReify; injection hReify with hEqT; subst hEqT
+-        have hRed : Step (.binary .add (.nat a) (.nat b)) (.nat (a + b)) :=
+-          .primitive .add _ _ _ (.natural a) (.natural b) rfl
+-        exact ⟨.nat (a + b), reifyMachineDag_complete_nat (a + b),
+-          (iequiv_of_ahead (Ahead.ofStepsRefl (.next hRed (.refl _)))).symm⟩
+-      | _ => simp at hKnot
+-    | _ => simp at hKnot
++  match st.control with
++  | .evaluate .. | .returned .. | .enter .. => some (Obend.Core.Machine.stepRaw st)
++  | _ => none
++
++theorem stepMachineKnot_eq_raw {st next : State} (h : stepMachineKnot st = some next) :
++    next = Obend.Core.Machine.stepRaw st := by
++  cases hc : st.control <;> simp [stepMachineKnot, hc] at h <;> exact h.symm
++
++/-- Any actual tick taken by the bounded runner uses this same successor. -/
++theorem stepMachineKnot_of_tick {limits : Limits} {st next : State}
++    (h : Obend.Core.Machine.step limits st = .suspended .ticks next) :
++    stepMachineKnot st = some next := by
++  cases hc : st.control <;> simp only [Obend.Core.Machine.step, hc] at h <;> try contradiction
++  all_goals split at h <;> cases h <;> simp [stepMachineKnot, hc]
+ 
+ /-- **Regime 2 (`machineHeapRegime`)**: lazy heap-sharing `Core.Machine.State` backed by
+     DAG-sharing `reifyMachineDag` (recovering cyclic `.fix` heap knots!). -/
+@@ -418,16 +367,25 @@ private theorem stepMachineKnot_preserves {st st' : State} {t₁ : Term}
+     have hCl : isClosedTerm t = true := (isClosedTerm_iff t).2 hSc
+     simp only [hCl, ite_true, Option.some.injEq] at hLow; subst hLow
+     exact ⟨t, reifyMachineDag_initial t hSc, IEquiv.refl t⟩
+-  step_preserves_semantics budget st t₁ hWf hReify := by
++  readbackCovered budget st := ∀ next, 1 ≤ budget.cycles → stepMachineKnot st = some next →
++    checkReifiedStep st next = true
++  step_preserves_semantics budget st t₁ hWf hReify covered := by
+     by_cases hc : 1 ≤ budget.cycles
+     · simp only [hc, ite_true]
+       cases hKnot : stepMachineKnot st with
+       | none => exact ⟨hWf, t₁, hReify, IEquiv.refl t₁⟩
+       | some st' =>
+-        obtain ⟨t₂, hR₂, hEqv⟩ := stepMachineKnot_preserves hKnot hReify
++        have hCheck := covered st' hc hKnot
++        obtain rfl := stepMachineKnot_eq_raw hKnot
++        obtain ⟨t₂, hR₂, hEqv⟩ := reifyMachineDag_step_iequiv hCheck hReify
+         exact ⟨⟨t₂, hR₂⟩, t₂, hR₂, hEqv⟩
+     · simp only [hc, ite_false]; exact ⟨hWf, t₁, hReify, IEquiv.refl t₁⟩
+ 
++theorem machineHeapRegime_charges_raw_step {budget : CompositeGrade} {st next : State}
++    (hc : 1 ≤ budget.cycles) (hs : stepMachineKnot st = some next) :
++    machineHeapRegime.stepMetered budget st = (Obend.Core.Machine.stepRaw st, oneCycleGrade) := by
++  simp [machineHeapRegime, hc, hs, stepMachineKnot_eq_raw hs]
++
+ /-- 64-bit synchronous RTL combinational carrier (`RtlExpr` + optional latched `BitVec 64` word). -/
+ structure RtlWordCarrier where
+   sourceTerm : Term
+@@ -557,7 +515,7 @@ private theorem rtlWordWF_evaluates_exact {c : RtlWordCarrier} (hWf : RtlWordWF
+         simp only [hComp, Option.some.injEq] at hLow; subst hLow
+         exact ⟨t, rfl, IEquiv.refl t⟩
+     · simp [hG] at hLow
+-  step_preserves_semantics budget c t₁ hWf hReify := by
++  step_preserves_semantics budget c t₁ hWf hReify _ := by
+     dsimp only
+     by_cases hc : 1 ≤ budget.cycles
+     · simp only [hc, ite_true]
+@@ -646,18 +604,24 @@ abbrev SponsoredCellWF {C : Type} (R : ImplementationRegime C) (cell : Sponsored
+     spent := cell.spent + delta
+     carrier := nextC }
+ 
++theorem stepSponsoredCell_spent_le_quota {C : Type} (R : ImplementationRegime C)
++    (cell : SponsoredCell C) (h : cell.spent ≤ cell.quota) :
++    (stepSponsoredCell R cell).spent ≤ cell.quota := by
++  have hRemEx : 0 ≤ (remainingGrade cell.quota cell.spent).exergy := by
++    simp [remainingGrade]; omega
++  have hDelta := R.spent_le_budget (remainingGrade cell.quota cell.spent) cell.carrier hRemEx
++  exact spent_add_le_quota_of_le_remaining h hDelta
++
+ theorem stepSponsoredCell_preserves_wf {C : Type} (R : ImplementationRegime C)
+     (cell : SponsoredCell C) (t₁ : Term)
+-    (hWf : SponsoredCellWF R cell) (hReify : R.reify cell.carrier = .ok t₁) :
++    (hWf : SponsoredCellWF R cell) (hReify : R.reify cell.carrier = .ok t₁)
++    (covered : R.readbackCovered (remainingGrade cell.quota cell.spent) cell.carrier) :
+     let next := stepSponsoredCell R cell
+     SponsoredCellWF R next ∧ next.heldCaps = cell.heldCaps ∧
+     ∃ t₂, R.reify next.carrier = .ok t₂ ∧ IEquiv t₂ t₁ := by
+-  have hRemEx : 0 ≤ (remainingGrade cell.quota cell.spent).exergy := by
+-    simp [remainingGrade]; omega
+-  have hDelta := R.spent_le_budget (remainingGrade cell.quota cell.spent) cell.carrier hRemEx
+   obtain ⟨hNextWf, t₂, hR₂, hEqv⟩ := R.step_preserves_semantics
+-    (remainingGrade cell.quota cell.spent) cell.carrier t₁ hWf.1 hReify
+-  exact ⟨⟨hNextWf, spent_add_le_quota_of_le_remaining hWf.2 hDelta⟩, rfl, t₂, hR₂, hEqv⟩
++    (remainingGrade cell.quota cell.spent) cell.carrier t₁ hWf.1 hReify covered
++  exact ⟨⟨hNextWf, stepSponsoredCell_spent_le_quota R cell hWf.2⟩, rfl, t₂, hR₂, hEqv⟩
+ 
+ /-- Multi-turn execution trace of a `SponsoredCell C`. -/
+ inductive ValidSponsorTrace {C : Type} (R : ImplementationRegime C) :
+@@ -667,18 +631,30 @@ inductive ValidSponsorTrace {C : Type} (R : ImplementationRegime C) :
+       ValidSponsorTrace R cell n mid →
+       ValidSponsorTrace R cell (n + 1) (stepSponsoredCell R mid)
+ 
++/-- Accounting and authority hold on every operational trace, including refusals. -/
++theorem validSponsorTrace_accounting {C : Type} (R : ImplementationRegime C)
++    {c₀ cₙ : SponsoredCell C} {n : Nat} (tr : ValidSponsorTrace R c₀ n cₙ)
++    (h : c₀.spent ≤ c₀.quota) :
++    cₙ.spent ≤ cₙ.quota ∧ cₙ.heldCaps = c₀.heldCaps ∧ cₙ.quota = c₀.quota := by
++  induction tr with
++  | zero => exact ⟨h, rfl, rfl⟩
++  | succ _ ih => exact ⟨stepSponsoredCell_spent_le_quota R _ ih.1, ih.2⟩
++
+ theorem validSponsorTrace_preserves_invariants {C : Type} (R : ImplementationRegime C)
+     {c₀ cₙ : SponsoredCell C} {n : Nat} {t₀ : Term}
+     (hTr : ValidSponsorTrace R c₀ n cₙ)
+-    (hWf₀ : SponsoredCellWF R c₀) (hR₀ : R.reify c₀.carrier = .ok t₀) :
++    (hWf₀ : SponsoredCellWF R c₀) (hR₀ : R.reify c₀.carrier = .ok t₀)
++    (covered : ∀ k mid, k < n → ValidSponsorTrace R c₀ k mid →
++      R.readbackCovered (remainingGrade mid.quota mid.spent) mid.carrier) :
+     SponsoredCellWF R cₙ ∧ cₙ.heldCaps = c₀.heldCaps ∧ cₙ.quota = c₀.quota ∧
+     ∃ tₙ, R.reify cₙ.carrier = .ok tₙ ∧ IEquiv tₙ t₀ := by
+   induction hTr with
+   | zero => exact ⟨hWf₀, rfl, rfl, t₀, hR₀, IEquiv.refl t₀⟩
+-  | succ _ ih =>
+-    obtain ⟨hWfM, hCapsM, hQuotaM, tM, hRM, hEqM⟩ := ih
++  | succ prior ih =>
++    obtain ⟨hWfM, hCapsM, hQuotaM, tM, hRM, hEqM⟩ :=
++      ih (fun k mid hk tr => covered k mid (by omega) tr)
+     obtain ⟨hWfNext, hCapsNext, tNext, hRNext, hEqNext⟩ :=
+-      stepSponsoredCell_preserves_wf R _ tM hWfM hRM
++      stepSponsoredCell_preserves_wf R _ tM hWfM hRM (covered _ _ (by omega) prior)
+     exact ⟨hWfNext, hCapsNext.trans hCapsM, hQuotaM, tNext, hRNext, hEqNext.trans hEqM⟩
+ 
+ /-- Arbitrary-depth reflective `SponsorTower` hierarchy: supervisors sub-delegate slices of their
+diff --git a/lean/Obend/Reasons/DialecticalBlame.lean b/lean/Obend/Reasons/DialecticalBlame.lean
+index df88ba5c..c13ba312 100644
+--- a/lean/Obend/Reasons/DialecticalBlame.lean
++++ b/lean/Obend/Reasons/DialecticalBlame.lean
+@@ -30,8 +30,11 @@ defeat graphs), this module:
+ public import Obend.Reasons
+ public import Obend.Reasons.UnifiedEquilibrium
+ public import Obend.Slot.Budget
++public import Obend.Core.HeapImage
+ public import Obend.Receipt.Merkle
+ public import Obend.Digest.HashBytes
++import all Obend.Receipt.Merkle
++import all Obend.Reasons.UnifiedEquilibrium
+ public section
+ 
+ namespace Obend.Reasons.DialecticalBlame
+@@ -129,15 +132,140 @@ receipt checks hold and no violation defeater is supported. -/
+     pos := slotPositiveAtoms 0 bindings ++ [gluingVerifiedAtom, receiptVerifiedAtom]
+     neg := slotNegativeAtoms 0 bindings ++ [gluingConflictAtom, receiptInvalidAtom] }
+ 
+-/-- Non-vacuous receipt verification check: requires at least one opened leaf index
+-(`!proof.queriedIndices.isEmpty`) AND valid 256-bit salted blinded multiproof verification,
+-preventing vacuous zero-opening `.blinded root` proofs from certifying a realization. -/
+-@[expose] def verifyNonEmptyBlindedMultiproof256 (H : Hash) (proof : BlindedMultiproof256)
+-    (expectedRoot : Digest256) : Bool :=
+-  !proof.queriedIndices.isEmpty && verifyBlindedMultiproof256 H proof expectedRoot
++/-- Stable, injective receipt identity for the intention's abstract pin carrier. -/
++class ReceiptPin (Pin : Type) where
++  key : Pin → String
++  key_inj : ∀ {a b}, key a = key b → a = b
++
++instance : ReceiptPin String := ⟨id, fun h => h⟩
++
++/-- Domain-separated serialization of the entire interface and candidate in declaration order.
++Nested pair and list fields use the same unbounded length framing as the Merkle codec. -/
++def bindingPayload {Pin : Type} [ReceiptPin Pin] (b : BoundSlot Pin) : List UInt8 :=
++  let str := Obend.Core.HeapImage.encStrSpec
++  let pairs (xs : List (String × String)) :=
++    encodeFields (xs.map fun (a, v) => encodeFields [str a, str v])
++  let term (t : Obend.Core.Term.Term) := (Obend.Core.HeapImage.pushTerm ByteArray.empty t).data.toList
++  let i := b.iface
++  let c := b.cand
++  encodeFields [str "obend.bound-slot.v1", str i.slotId, str i.expectedKind, str i.intentionRef,
++    leb128 i.budget.grade, leb128 i.fuel, term i.specTerm, pairs i.peerDeps,
++    str c.candId, str c.slotId, str c.kindPin.name, leb128 c.kindPin.version,
++    encodeFields (c.kindPin.ancestors.map fun k => encodeFields [str k.name, leb128 k.version]),
++    str (ReceiptPin.key c.intentionPin), term c.implTerm, pairs c.gluingTags,
++    encodeFields (c.sharedResourceIds.map str)]
++
++private theorem str_inj {a b : String} (h : Core.HeapImage.encStrSpec a = Core.HeapImage.encStrSpec b) :
++    a = b := by
++  let fuel := (Core.HeapImage.encStrSpec b).length
++  have ha := Core.HeapImage.decStrSpec_encStrSpec a fuel [] (by simp [fuel, h])
++  have hb := Core.HeapImage.decStrSpec_encStrSpec b fuel [] (Nat.le_refl _)
++  rw [h, hb] at ha
++  exact (Prod.mk.inj (Option.some.inj ha)).1.symm
++
++private theorem term_inj {a b : Core.Term.Term}
++    (h : (Core.HeapImage.pushTerm ByteArray.empty a).data.toList =
++      (Core.HeapImage.pushTerm ByteArray.empty b).data.toList) : a = b := by
++  simp only [Core.HeapImage.pushTerm_toList] at h
++  change Core.HeapImage.encTermSpec a = Core.HeapImage.encTermSpec b at h
++  let fuel := (Core.HeapImage.encTermSpec b).length
++  have ha := Core.HeapImage.decTermSpec_enc a fuel [] (by simp [fuel, h])
++  have hb := Core.HeapImage.decTermSpec_enc b fuel [] (Nat.le_refl _)
++  rw [h, hb] at ha
++  exact (Prod.mk.inj (Option.some.inj ha)).1.symm
++
++private theorem framedMap_inj {α : Type} {f : α → List UInt8}
++    (inj : ∀ a b, f a = f b → a = b) {xs ys : List α}
++    (h : encodeFields (xs.map f) = encodeFields (ys.map f)) : xs = ys :=
++  (List.map_inj_right inj).mp (encodeFields_injective _ _ h)
++
++private theorem pairBytes_inj (a b : String × String)
++    (h : encodeFields [Core.HeapImage.encStrSpec a.1, Core.HeapImage.encStrSpec a.2] =
++      encodeFields [Core.HeapImage.encStrSpec b.1, Core.HeapImage.encStrSpec b.2]) : a = b := by
++  have hf := encodeFields_injective _ _ h
++  simp only [List.cons.injEq, and_true] at hf
++  exact Prod.ext (str_inj hf.1) (str_inj hf.2)
++
++private theorem versionBytes_inj (a b : Kind.KindVersion)
++    (h : encodeFields [Core.HeapImage.encStrSpec a.name, leb128 a.version] =
++      encodeFields [Core.HeapImage.encStrSpec b.name, leb128 b.version]) : a = b := by
++  have hf := encodeFields_injective _ _ h
++  simp only [List.cons.injEq, and_true] at hf
++  cases a; cases b
++  simp only [Kind.KindVersion.mk.injEq]
++  exact ⟨str_inj hf.1, leb128_injective hf.2⟩
++
++/-- Equal receipt payloads identify the entire bound slot, including both executable terms. -/
++theorem bindingPayload_injective {Pin : Type} [ReceiptPin Pin] {a b : BoundSlot Pin}
++    (h : bindingPayload a = bindingPayload b) : a = b := by
++  unfold bindingPayload at h
++  have hf := encodeFields_injective _ _ h
++  simp only [List.cons.injEq, true_and, and_true] at hf
++  obtain ⟨sid, kind, ref, budget, fuel, spec, deps, cid, csid, kn, kv, lineage, pin, impl, tags, res⟩ := hf
++  have eDeps := framedMap_inj pairBytes_inj deps
++  have eTags := framedMap_inj pairBytes_inj tags
++  have eAnc := framedMap_inj versionBytes_inj lineage
++  have eRes := framedMap_inj (fun _ _ => str_inj) res
++  have ePin := ReceiptPin.key_inj (str_inj pin)
++  obtain ⟨⟨_, _, _, ⟨_⟩, _, _, _⟩, ⟨_, _, ⟨_, _, _⟩, _, _, _, _⟩⟩ := a
++  obtain ⟨⟨_, _, _, ⟨_⟩, _, _, _⟩, ⟨_, _, ⟨_, _, _⟩, _, _, _, _⟩⟩ := b
++  simp only [BoundSlot.mk.injEq, OpenSlotInterface.mk.injEq, SlotCandidate.mk.injEq,
++    Kind.KindPin.mk.injEq, Obend.Slot.Core4.Budget.mk.injEq]
++  exact ⟨⟨str_inj sid, str_inj kind, str_inj ref, leb128_injective budget, leb128_injective fuel,
++      term_inj spec, eDeps⟩, str_inj cid, str_inj csid,
++      ⟨str_inj kn, leb128_injective kv, eAnc⟩, ePin, term_inj impl, eTags, eRes⟩
++
++def openedBindingPayloads (proof : BlindedMultiproof256) : List (Nat × List UInt8) :=
++  proof.tree.syntacticOpenedLeaves.map fun (i, leaf) => (i, leaf.payload)
++
++theorem openedBindingPayloads_build (H : Hash) (entries : List SaltedLeaf256) (q : List Nat)
++    (hv : strictlyAscendingInBounds entries.length q = true) :
++    openedBindingPayloads (buildBlindedMultiproof256 H entries q) =
++      q.map (fun i => (i, (entries.getD i defaultSaltedLeaf256).payload)) := by
++  obtain ⟨hs, hr⟩ := Bool.and_eq_true_iff.mp hv
++  have hsort := (strictlyAscending_iff_pairwise q).1 hs
++  have hRange : ∀ i ∈ q, 0 ≤ i ∧ i < 0 + entries.length := fun i hi =>
++    ⟨Nat.zero_le _, by simpa using of_decide_eq_true (List.all_eq_true.mp hr i hi)⟩
++  have he := evalBlindedNode256_syntacticOpened _ _ _ _ _ (evalBlindedNode256_build H entries 0 q hsort hRange)
++  simp only [openedBindingPayloads, buildBlindedMultiproof256, he, List.map_map, Nat.sub_zero]
++  rfl
++
++def expectedBindingPayloads {Pin : Type} [ReceiptPin Pin] (bindings : List (BoundSlot Pin)) :
++    List (Nat × List UInt8) :=
++  bindings.zipIdx.map fun (b, i) => (i, bindingPayload b)
++
++/-- Opening i certifies binding i. Additional blinded leaves may follow the binding prefix. -/
++@[expose] def verifyNonEmptyBlindedMultiproof256 {Pin : Type} [ReceiptPin Pin] (H : Hash)
++    (bindings : List (BoundSlot Pin)) (proof : BlindedMultiproof256) (expectedRoot : Digest256) : Bool :=
++  !proof.queriedIndices.isEmpty && (openedBindingPayloads proof == expectedBindingPayloads (Pin := Pin) bindings) &&
++    verifyBlindedMultiproof256 H proof expectedRoot
++
++theorem unrelated_opening_rejected {Pin : Type} [ReceiptPin Pin] (H : Hash)
++    (bs : List (BoundSlot Pin)) (p : BlindedMultiproof256) (root : Digest256)
++    (h : openedBindingPayloads p ≠ expectedBindingPayloads bs) :
++    verifyNonEmptyBlindedMultiproof256 H bs p root = false := by
++  simp [verifyNonEmptyBlindedMultiproof256, beq_false_of_ne h]
++
++/-- A fixed proof cannot certify two different ordered realizations, even for a colliding hash. -/
++theorem receipt_bindings_unique {Pin : Type} [ReceiptPin Pin] {H : Hash}
++    {xs ys : List (BoundSlot Pin)} {proof : BlindedMultiproof256} {root : Digest256}
++    (hx : verifyNonEmptyBlindedMultiproof256 H xs proof root = true)
++    (hy : verifyNonEmptyBlindedMultiproof256 H ys proof root = true) : xs = ys := by
++  have identified (bs : List (BoundSlot Pin)) (hv : verifyNonEmptyBlindedMultiproof256 H bs proof root = true) :
++      openedBindingPayloads proof = expectedBindingPayloads bs :=
++    beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hv).1).2
++  have payloads (bs : List (BoundSlot Pin)) :
++      (expectedBindingPayloads bs).map Prod.snd = bs.map bindingPayload := by
++    change (bs.zipIdx.map fun (b, i) => (i, bindingPayload b)).map Prod.snd = _
++    rw [List.map_map]
++    change bs.zipIdx.map (bindingPayload ∘ Prod.fst) = _
++    rw [← List.map_map, List.zipIdx_map_fst]
++  have eq := congrArg (List.map Prod.snd) ((identified xs hx).symm.trans (identified ys hy))
++  rw [payloads, payloads] at eq
++  exact (List.map_inj_right fun _ _ => bindingPayload_injective).mp eq
+ 
+ /-- Compile multi-organ slot, gluing, and blinded multiproof checks into a `Reasons.Base`. -/
+-@[expose] def buildDialecticalAuditBase {W Pin Fact Err : Type}
++@[expose] def buildDialecticalAuditBase {W Pin Fact Err : Type} [ReceiptPin Pin]
+     (ks : Obend.Kind.Kinds) (I : Obend.Intention W String Pin Fact Err) (w : W)
+     (H : Hash) (bindings : List (BoundSlot Pin))
+     (proof : BlindedMultiproof256) (expectedRoot : Digest256) : Base :=
+@@ -148,8 +276,8 @@ preventing vacuous zero-opening `.blinded root` proofs from certifying a realiza
+     else
+       { name := gluingConflictAtom, text := "malformed slot graph or gluing overlap mismatch", source := "Slot.SupportSheaf" }
+   let recObs : Observation :=
+-    if verifyNonEmptyBlindedMultiproof256 H proof expectedRoot then
+-      { name := receiptVerifiedAtom, text := "256-bit blinded multiproof valid", source := "Receipt.Merkle" }
++    if verifyNonEmptyBlindedMultiproof256 H bindings proof expectedRoot then
++      { name := receiptVerifiedAtom, text := "receipt opens the ordered slot bindings", source := "Receipt.Merkle" }
+     else
+       { name := receiptInvalidAtom, text := "256-bit blinded multiproof invalid", source := "Receipt.Merkle" }
+   { observations := slotObs ++ [glueObs, recObs]
+@@ -157,14 +285,14 @@ preventing vacuous zero-opening `.blinded root` proofs from certifying a realiza
+     actions := [{ name := "commit_realization", because := realizationAdmissibleAtom }] }
+ 
+ /-- Consistent `Reasons.State` paired with `buildDialecticalAuditBase`. -/
+-@[expose] def buildDialecticalAuditState {W Pin Fact Err : Type}
++@[expose] def buildDialecticalAuditState {W Pin Fact Err : Type} [ReceiptPin Pin]
+     (ks : Obend.Kind.Kinds) (I : Obend.Intention W String Pin Fact Err) (w : W)
+     (H : Hash) (bindings : List (BoundSlot Pin))
+     (proof : BlindedMultiproof256) (expectedRoot : Digest256) : State :=
+   let b := buildDialecticalAuditBase ks I w H bindings proof expectedRoot
+   { base := b, kept := judge b }
+ 
+-theorem buildDialecticalAuditState_consistent {W Pin Fact Err : Type}
++theorem buildDialecticalAuditState_consistent {W Pin Fact Err : Type} [ReceiptPin Pin]
+     (ks : Obend.Kind.Kinds) (I : Obend.Intention W String Pin Fact Err) (w : W)
+     (H : Hash) (bindings : List (BoundSlot Pin))
+     (proof : BlindedMultiproof256) (expectedRoot : Digest256) :
+@@ -202,52 +330,13 @@ theorem slotNegativeAtoms_stratum_zero {Pin : Type} :
+ 
+ /-- Syntactic stratification of a `Reasons.Program` by `stratum : String → Nat`: every positive
+ premise has stratum `≤` the rule's conclusion, and every negated defeater has stratum `<` it. -/
+-def IsAuditStratified (P : Program) (stratum : String → Nat) : Prop :=
+-  ∀ r ∈ P.rules,
+-    (∀ p ∈ r.pos, stratum p ≤ stratum r.concl) ∧
+-    (∀ d ∈ r.neg, stratum d < stratum r.concl)
+-
+-private theorem auditStage_supported_of_lower_strata {P : Program} {stratum : String → Nat}
+-    (hstrat : IsAuditStratified P stratum) {k : Nat}
+-    (ihStrata : ∀ y, stratum y < k → y ∈ (wf P).2 → y ∈ (wf P).1) :
+-    ∀ n x, stratum x ≤ k → x ∈ stage P (wf P).1 n → x ∈ (wf P).1
+-  | 0, _, _, hx => by simp [stage] at hx
+-  | n + 1, x, hxk, hx => by
+-    rcases mem_T.1 hx with hfact | ⟨r, hr, hfire, rfl⟩
+-    · exact facts_mem_wf_supported P hfact
+-    · obtain ⟨hpos_le, hneg_lt⟩ := hstrat r hr
+-      obtain ⟨hpos_in, hneg_out⟩ := fires_iff.1 hfire
+-      have hfireU : fires (wf P).2 (gamma P (wf P).2) r = true := by
+-        refine fires_iff.2 ⟨fun p hp => ?_, fun d hd hdU => ?_⟩
+-        · have hp_le : stratum p ≤ k := Nat.le_trans (hpos_le p hp) hxk
+-          have hp1 : p ∈ (wf P).1 :=
+-            auditStage_supported_of_lower_strata hstrat ihStrata n p hp_le (hpos_in p hp)
+-          exact (rounds_fix P p).2 hp1
+-        · have hd_lt : stratum d < k := Nat.lt_of_lt_of_le (hneg_lt d hd) hxk
+-          exact hneg_out d hd (ihStrata d hd_lt hdU)
+-      have hT : r.concl ∈ T P (wf P).2 (gamma P (wf P).2) :=
+-        mem_T.2 (Or.inr ⟨r, hr, hfireU, rfl⟩)
+-      have hG : r.concl ∈ gamma P (wf P).2 :=
+-        (gamma_fix P (wf P).2 r.concl).1 hT
+-      exact (rounds_fix P r.concl).1 hG
+-
+-/-- Every `IsAuditStratified` program has a 2-valued total well-founded model (`IsTotalWF P`). -/
++abbrev IsAuditStratified := IsStratifiedBy
++
+ theorem auditStratified_implies_totalWF {P : Program} {stratum : String → Nat}
+-    (hstrat : IsAuditStratified P stratum) : IsTotalWF P := by
+-  have h_le : ∀ k x, stratum x ≤ k → x ∈ (wf P).2 → x ∈ (wf P).1 := by
+-    intro k
+-    induction k with
+-    | zero =>
+-      intro x hxk hx2
+-      exact auditStage_supported_of_lower_strata hstrat (fun _ hy => by omega) (bound P) x hxk hx2
+-    | succ k ih =>
+-      intro x hxk hx2
+-      exact auditStage_supported_of_lower_strata hstrat (fun y hy => ih y (by omega)) (bound P) x hxk hx2
+-  have hSame : Same (wf P).1 (wf P).2 := fun x =>
+-    ⟨supported_possible P x, fun hx2 => h_le (stratum x) x (Nat.le_refl _) hx2⟩
+-  exact checkTotalWF_sound ((checkSameSet_iff (wf P).1 (wf P).2).2 hSame)
+-
+-private theorem auditRule_eq {W Pin Fact Err : Type}
++    (hstrat : IsAuditStratified P stratum) : IsTotalWF P :=
++  stratified_implies_totalWF hstrat
++
++private theorem auditRule_eq {W Pin Fact Err : Type} [ReceiptPin Pin]
+     (ks : Obend.Kind.Kinds) (I : Obend.Intention W String Pin Fact Err) (w : W)
+     (H : Hash) (bindings : List (BoundSlot Pin))
+     (proof : BlindedMultiproof256) (expectedRoot : Digest256) :
+@@ -258,7 +347,7 @@ private theorem auditRule_eq {W Pin Fact Err : Type}
+   rw [List.append_nil]
+ 
+ /-- Every `buildDialecticalAuditBase` program is syntactically stratified by `dialecticalStratum`. -/
+-theorem dialecticalAudit_stratified {W Pin Fact Err : Type}
++theorem dialecticalAudit_stratified {W Pin Fact Err : Type} [ReceiptPin Pin]
+     (ks : Obend.Kind.Kinds) (I : Obend.Intention W String Pin Fact Err) (w : W)
+     (H : Hash) (bindings : List (BoundSlot Pin))
+     (proof : BlindedMultiproof256) (expectedRoot : Digest256) :
+@@ -286,7 +375,7 @@ theorem dialecticalAudit_stratified {W Pin Fact Err : Type}
+ /-- Because `buildDialecticalAuditBase` is stratified, its well-founded model is 2-valued (`IsTotalWF`),
+ forms the **unique** Gelfond–Lifschitz stable model of the audit program, and is accepted by
+ `UnifiedEquilibrium.unifiedEquilibriumJudge` at every grade. -/
+-theorem dialecticalAudit_unique_equilibrium {W Pin Fact Err : Type}
++theorem dialecticalAudit_unique_equilibrium {W Pin Fact Err : Type} [ReceiptPin Pin]
+     (ks : Obend.Kind.Kinds) (I : Obend.Intention W String Pin Fact Err) (w : W)
+     (H : Hash) (bindings : List (BoundSlot Pin))
+     (proof : BlindedMultiproof256) (expectedRoot : Digest256) (grade : Nat) :
+@@ -320,7 +409,7 @@ theorem buildSlotObservations_names_no_admissible {W Pin Fact Err : Type}
+       · exact slotViolationAtom_ne_admissible idx b.iface.slotId hHead.symm
+     · exact buildSlotObservations_names_no_admissible ks I w (idx + 1) rest hTail
+ 
+-theorem admissible_not_in_audit_facts {W Pin Fact Err : Type}
++theorem admissible_not_in_audit_facts {W Pin Fact Err : Type} [ReceiptPin Pin]
+     (ks : Obend.Kind.Kinds) (I : Obend.Intention W String Pin Fact Err) (w : W)
+     (H : Hash) (bindings : List (BoundSlot Pin))
+     (proof : BlindedMultiproof256) (expectedRoot : Digest256) :
+@@ -340,7 +429,7 @@ theorem admissible_not_in_audit_facts {W Pin Fact Err : Type}
+ 
+ /-- Whenever any defeater atom `d ∈ (admitRealizationRule bindings).neg` is observed in
+ `bAudit.program.facts`, `d` is `.supported` and `realizationAdmissibleAtom` is `.unsupported`. -/
+-theorem defeat_observation_forces_admissible_unsupported {W Pin Fact Err : Type}
++theorem defeat_observation_forces_admissible_unsupported {W Pin Fact Err : Type} [ReceiptPin Pin]
+     (ks : Obend.Kind.Kinds) (I : Obend.Intention W String Pin Fact Err) (w : W)
+     (H : Hash) (bindings : List (BoundSlot Pin))
+     (proof : BlindedMultiproof256) (expectedRoot : Digest256)
+@@ -567,14 +656,14 @@ theorem slotNegative_mem_shape {Pin : Type} :
+     · exact ⟨idx, b.iface.slotId, rfl⟩
+     · exact slotNegative_mem_shape (idx + 1) rest hdTail
+ 
+-theorem all_checks_support_admissible {W Pin Fact Err : Type}
++theorem all_checks_support_admissible {W Pin Fact Err : Type} [ReceiptPin Pin]
+     (ks : Obend.Kind.Kinds) (I : Obend.Intention W String Pin Fact Err) (w : W)
+     (H : Hash) (bindings : List (BoundSlot Pin))
+     (proof : BlindedMultiproof256) (expectedRoot : Digest256)
+     (hSlots : ∀ b ∈ bindings, checkCandidateLocal ks I w b.iface b.cand = true)
+     (hGraph : slotGraphWellFormed (bindings.map (·.iface)) = true)
+     (hGlue : allPairsGluingCompatible bindings = true)
+-    (hRec : verifyNonEmptyBlindedMultiproof256 H proof expectedRoot = true) :
++    (hRec : verifyNonEmptyBlindedMultiproof256 H bindings proof expectedRoot = true) :
+     status (buildDialecticalAuditBase ks I w H bindings proof expectedRoot)
+       realizationAdmissibleAtom = .supported := by
+   rw [supported_iff]
+@@ -697,7 +786,7 @@ inductive DialecticalBlameCert where
+ 
+ /-- Justification equivalence on `buildDialecticalAuditState`: `justify realizationAdmissibleAtom`
+ succeeds iff `realizationAdmissibleAtom` is `.supported` in `buildDialecticalAuditBase`. -/
+-theorem auditState_justify_admissible_iff {W Pin Fact Err : Type}
++theorem auditState_justify_admissible_iff {W Pin Fact Err : Type} [ReceiptPin Pin]
+     (ks : Obend.Kind.Kinds) (I : Obend.Intention W String Pin Fact Err) (w : W)
+     (H : Hash) (bindings : List (BoundSlot Pin))
+     (proof : BlindedMultiproof256) (expectedRoot : Digest256) :
+@@ -714,7 +803,7 @@ Zero `Classical.choice`. Evaluates local slot contracts (`Kind` C4 lineage, `Int
+ usability, Clairvoyant `Equiv.Cost` budget), slot-graph dependency closure (`slotGraphWellFormed`),
+ pairwise gluing, non-empty 256-bit salted blinded Merkle receipt multiproof verification, and optional
+ governance `Reasons.Base` justification (including cyclic defeat graphs via `traceUnsupportedRoot`). -/
+-@[expose] def diagnoseDialecticalBlame {W Pin Fact Err : Type}
++@[expose] def diagnoseDialecticalBlame {W Pin Fact Err : Type} [ReceiptPin Pin]
+     (ks : Obend.Kind.Kinds) (I : Obend.Intention W String Pin Fact Err) (w : W)
+     (H : Hash) (bindings : List (BoundSlot Pin))
+     (proof : BlindedMultiproof256) (expectedRoot : Digest256)
+@@ -738,7 +827,7 @@ governance `Reasons.Base` justification (including cyclic defeat graphs via `tra
+           gluingConflictAtom
+           (traceUnsupportedRoot sAudit realizationAdmissibleAtom))
+       | none =>
+-        if verifyNonEmptyBlindedMultiproof256 H proof expectedRoot then
++        if verifyNonEmptyBlindedMultiproof256 H bindings proof expectedRoot then
+           match policyTarget with
+           | none =>
+             .inl { supportedAtoms := sAudit.kept.1
+@@ -776,13 +865,13 @@ theorem diagnoseDialecticalBlame_inl_inhabited :
+     let cand : SlotCandidate String :=
+       { candId := "c0", slotId := "s0", kindPin := ⟨"Codec", 1, []⟩,
+         intentionPin := "codec@^1", implTerm := .nat 7 }
+-    let proof : BlindedMultiproof256 :=
+-      { treeSize := 1, queriedIndices := [0], tree := .openedLeaf 0 0#256 [0x42] }
+-    let root := saltedTreeRoot256 cshakeMultiproofHash [⟨0#256, [0x42]⟩]
++    let leaves : List SaltedLeaf256 := [⟨0#256, bindingPayload (⟨iface, cand⟩ : BoundSlot String)⟩]
++    let proof := buildBlindedMultiproof256 cshakeMultiproofHash leaves [0]
++    let root := saltedTreeRoot256 cshakeMultiproofHash leaves
+     ∃ cert, diagnoseDialecticalBlame ks I₀ () cshakeMultiproofHash
+       [⟨iface, cand⟩] proof root = .inl cert := by
+-  intro ks I₀ iface cand proof root
+-  have hVer := verifyBlindedMultiproof256_inhabited cshakeMultiproofHash
++  intro ks I₀ iface cand leaves proof root
++  have hVer := verifyBlindedMultiproof256_complete cshakeMultiproofHash leaves [0] (by decide)
+   have hAudOk : auditCandidateLocal ks I₀ () iface cand = none := by
+     decide
+   have hGraphOk : slotGraphWellFormed [iface] = true := by
+@@ -791,9 +880,18 @@ theorem diagnoseDialecticalBlame_inl_inhabited :
+       diagnoseDialecticalBlame ks I₀ () cshakeMultiproofHash [⟨iface, cand⟩] proof root =
+         .inl ⟨(buildDialecticalAuditState ks I₀ () cshakeMultiproofHash [⟨iface, cand⟩] proof root).kept.1,
+           1, totalDeclaredSlotBudget [⟨iface, cand⟩]⟩ := by
+-    unfold diagnoseDialecticalBlame verifyNonEmptyBlindedMultiproof256
++    have hReceipt : verifyNonEmptyBlindedMultiproof256 cshakeMultiproofHash [⟨iface, cand⟩] proof root = true := by
++      unfold verifyNonEmptyBlindedMultiproof256
++      rw [show verifyBlindedMultiproof256 cshakeMultiproofHash proof root = true from hVer]
++      have he : openedBindingPayloads proof = expectedBindingPayloads [⟨iface, cand⟩] := by
++        rw [show proof = buildBlindedMultiproof256 cshakeMultiproofHash leaves [0] from rfl,
++          openedBindingPayloads_build _ _ _ (by decide)]
++        rfl
++      rw [he, beq_self_eq_true]
++      rfl
++    unfold diagnoseDialecticalBlame
+     simp [findFirstFailingSlotAux, hAudOk, hGraphOk, findFirstGluingConflict, findIncompatiblePeer,
+-      proof, root, hVer]
++      hReceipt]
+   exact ⟨_, hEq⟩
+ 
+ /-- Inhabitedness witness for `diagnoseDialecticalBlame` (`.inr` blame extraction branch on Clairvoyant
+@@ -847,12 +945,12 @@ Whenever `diagnoseDialecticalBlame` returns `.inl cert`:
+    usability, and Clairvoyant `Equiv.Cost.CostAtMost b.cand.implTerm b.iface.budget.grade`.
+ 2. `realizerGraphValid bindings = true` (pairwise-distinct `slotId`s, closed `peerDeps`, self-edges,
+    and `allPairsGluingCompatible bindings = true`).
+-3. `proof.queriedIndices ≠ []` and `verifyBlindedMultiproof256 H proof expectedRoot = true`.
++3. A nonempty, root-verified opening supplies exactly the indexed canonical payload of every binding.
+ 4. `realizationAdmissibleAtom` is `.supported` in `buildDialecticalAuditBase`, whose well-founded
+    model is accepted as the unique GL equilibrium by `unifiedEquilibriumJudge`.
+ 5. `cert.slotCount = bindings.length`, `cert.totalDeclaredBudget = totalDeclaredSlotBudget bindings`,
+    and any requested governance `policyTarget` is `.supported` in `policyBase`. -/
+-theorem diagnoseDialecticalBlame_inl_sound {W Pin Fact Err : Type}
++theorem diagnoseDialecticalBlame_inl_sound {W Pin Fact Err : Type} [ReceiptPin Pin]
+     {ks : Obend.Kind.Kinds} {I : Obend.Intention W String Pin Fact Err} {w : W}
+     {H : Hash} {bindings : List (BoundSlot Pin)}
+     {proof : BlindedMultiproof256} {expectedRoot : Digest256}
+@@ -865,6 +963,7 @@ theorem diagnoseDialecticalBlame_inl_sound {W Pin Fact Err : Type}
+     realizerGraphValid bindings = true ∧
+     allPairsGluingCompatible bindings = true ∧
+     proof.queriedIndices ≠ [] ∧
++    openedBindingPayloads proof = expectedBindingPayloads bindings ∧
+     verifyBlindedMultiproof256 H proof expectedRoot = true ∧
+     status bAudit realizationAdmissibleAtom = .supported ∧
+     unifiedEquilibriumJudge.check 0 bAudit.program (wf bAudit.program).1 = .ok ∧
+@@ -888,11 +987,11 @@ theorem diagnoseDialecticalBlame_inl_sound {W Pin Fact Err : Type}
+           List.all_eq_true.2 fun b hb => (checkCandidateLocal_self_gluing_sound (hAllLocal b hb)).2
+         have hFullGraph : realizerGraphValid bindings = true := by
+           simp [realizerGraphValid, hGraph, hSelfAll, hAllGlue]
+-        by_cases hRec : verifyNonEmptyBlindedMultiproof256 H proof expectedRoot = true
++        by_cases hRec : verifyNonEmptyBlindedMultiproof256 H bindings proof expectedRoot = true
+         · simp only [hRec, ↓reduceIte] at h
+-          have hRecParts : proof.queriedIndices ≠ [] ∧ verifyBlindedMultiproof256 H proof expectedRoot = true := by
++          have hRecParts : (proof.queriedIndices ≠ [] ∧ openedBindingPayloads proof = expectedBindingPayloads bindings) ∧ verifyBlindedMultiproof256 H proof expectedRoot = true := by
+             unfold verifyNonEmptyBlindedMultiproof256 at hRec
+-            simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hRec
++            simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, beq_iff_eq] at hRec
+             exact hRec
+           have hSupAdm := all_checks_support_admissible ks I w H bindings proof expectedRoot
+             hAllLocal hGraph hAllGlue hRec
+@@ -908,7 +1007,7 @@ theorem diagnoseDialecticalBlame_inl_sound {W Pin Fact Err : Type}
+           | none =>
+             simp only [PSum.inl.injEq] at h
+             subst h
+-            exact ⟨hSlotsAndCost, hFullGraph, hAllGlue, hRecParts.1, hRecParts.2, hSupAdm, hEqJudge,
++            exact ⟨hSlotsAndCost, hFullGraph, hAllGlue, hRecParts.1.1, hRecParts.1.2, hRecParts.2, hSupAdm, hEqJudge,
+               rfl, rfl, fun _ ht => nomatch ht⟩
+           | some t =>
+             dsimp only at h
+@@ -917,7 +1016,7 @@ theorem diagnoseDialecticalBlame_inl_sound {W Pin Fact Err : Type}
+                 beq_iff_eq.2 hPol
+               simp only [hBeq, ↓reduceIte, PSum.inl.injEq] at h
+               subst h
+-              refine ⟨hSlotsAndCost, hFullGraph, hAllGlue, hRecParts.1, hRecParts.2, hSupAdm, hEqJudge,
++              refine ⟨hSlotsAndCost, hFullGraph, hAllGlue, hRecParts.1.1, hRecParts.1.2, hRecParts.2, hSupAdm, hEqJudge,
+                 rfl, rfl, fun t' ht' => ?_⟩
+               cases ht'
+               exact hPol
+@@ -934,7 +1033,7 @@ a genuine contract violation (at exact index `bindings[slotIndex]? = some b`), m
+ dependency graph, gluing conflict, invalid/empty 256-bit multiproof, or defeated/cyclic governance
+ policy target, and in the first four cases `realizationAdmissibleAtom` is `.unsupported` in
+ `buildDialecticalAuditBase` with its defeater atom `.supported`. -/
+-theorem diagnoseDialecticalBlame_inr_sound {W Pin Fact Err : Type}
++theorem diagnoseDialecticalBlame_inr_sound {W Pin Fact Err : Type} [ReceiptPin Pin]
+     {ks : Obend.Kind.Kinds} {I : Obend.Intention W String Pin Fact Err} {w : W}
+     {H : Hash} {bindings : List (BoundSlot Pin)}
+     {proof : BlindedMultiproof256} {expectedRoot : Digest256}
+@@ -967,7 +1066,7 @@ theorem diagnoseDialecticalBlame_inr_sound {W Pin Fact Err : Type}
+       status bAudit realizationAdmissibleAtom = .unsupported ∧
+       blocker ≠ .alreadySupported
+     | .invalidReceiptMultiproof _ _ defeatAtom blocker =>
+-      verifyNonEmptyBlindedMultiproof256 H proof expectedRoot = false ∧
++      verifyNonEmptyBlindedMultiproof256 H bindings proof expectedRoot = false ∧
+       status bAudit defeatAtom = .supported ∧
+       status bAudit realizationAdmissibleAtom = .unsupported ∧
+       blocker ≠ .alreadySupported
+@@ -1005,7 +1104,7 @@ theorem diagnoseDialecticalBlame_inr_sound {W Pin Fact Err : Type}
+       cases hEqSup
+     · simp only [hBadGraph, Bool.false_eq_true, ↓reduceIte] at h
+       cases hGlueOpt : findFirstGluingConflict bindings <;> rw [hGlueOpt] at h
+-      · by_cases hRec : verifyNonEmptyBlindedMultiproof256 H proof expectedRoot = true
++      · by_cases hRec : verifyNonEmptyBlindedMultiproof256 H bindings proof expectedRoot = true
+         · simp only [hRec, ↓reduceIte] at h
+           cases policyTarget with
+           | none => cases h
+diff --git a/lean/Obend/Spec/CrossPackage.lean b/lean/Obend/Spec/CrossPackage.lean
+index 5ff51f6e..d6511174 100644
+--- a/lean/Obend/Spec/CrossPackage.lean
++++ b/lean/Obend/Spec/CrossPackage.lean
+@@ -197,11 +197,11 @@ theorem crossPackage_disjoint_override_preserves_transportedSlot_and_specSlot
+   obtain ⟨hj, hall⟩ := (usable_iff specSlot (holdsAt v) (.slotBook objectName member C defItem)).1 hspec_us
+   have hall' : ∀ p ∈ (Candidate.slotBook objectName member C defItem).supports, holdsAt v' p = true := by
+     intro p hp
+-    simp only [Candidate.supports, coneSupports, List.mem_map] at hp
++    simp only [slotBook_supports_of_judge hj, coneSupports, List.mem_map] at hp
+     obtain ⟨m, hm, rfl⟩ := hp
+     rw [hview_agree m hm]
+     exact hall (memberConePin C m) (by
+-      simp only [Candidate.supports, coneSupports, List.mem_map]
++      simp only [slotBook_supports_of_judge hj, coneSupports, List.mem_map]
+       exact ⟨m, hm, rfl⟩)
+   have hspec_us' : specSlot.usable (holdsAt v') (.slotBook objectName member C defItem) = true :=
+     (usable_iff specSlot (holdsAt v') (.slotBook objectName member C defItem)).2 ⟨hj, hall'⟩
+@@ -221,7 +221,7 @@ theorem crossPackage_intersecting_override_pinpoints_stale
+     {objectName member : String} {C : Composition} {L : Layer} {defItem : LeafDef}
+     {v' : LeafView} {o : TransportObj} {c : TransportCert} (s : Nat)
+     (m provLayer newLayer : String) (f_lean : LExpr) (u : Term)
+-    (hcl : C.closedB = true)
++    (hadmit : (Candidate.slotBook objectName member C defItem).judge = true)
+     (hm_cone : m ∈ slotReadCone C member)
+     (hpin_dead : holdsAt v' (memberConePin C m) = false)
+     (hok : transportCheck 0 o c = .ok)
+@@ -237,9 +237,9 @@ theorem crossPackage_intersecting_override_pinpoints_stale
+         .blocked c deadSupports ∧
+       methodSupport m provLayer f_lean ∈ deadSupports) := by
+   have hp_mem : memberConePin C m ∈ (Candidate.slotBook objectName member C defItem).supports := by
+-    simp only [Candidate.supports, coneSupports, List.mem_map]
++    simp only [slotBook_supports_of_judge hadmit, coneSupports, List.mem_map]
+     exact ⟨m, hm_cone, rfl⟩
+-  obtain ⟨deadPins, hread, hmem_dead, _⟩ := slotBook_moved_pin_blocks hcl hp_mem hpin_dead
++  obtain ⟨deadPins, hread, hmem_dead, _⟩ := slotBook_moved_pin_blocks hadmit hp_mem hpin_dead
+   have htrans_blocked :=
+     transportSlot_blocked_on_override (linkComposition C L) s m provLayer newLayer f_lean u
+       hok hmem_sup hunf hdiff
+@@ -401,6 +401,7 @@ theorem crossPackage_bEquiv_rebinds_slot_usable
+     (htarget_link : .get (linkComposition C L).object target ≈b
+       instantiate Frame (.get (linkComposition C L).object m))
+     (hcl_link : (linkComposition C L).closedB = true)
++    (hdef : emittedMember (linkComposition C L) target = some defItem)
+     (hpin_m : holdsAt v' (rebindEquivPin cert (memberConePin C m)) = true)
+     (hcone_rest : ∀ m' ∈ slotReadCone (linkComposition C L) target, m' ≠ m →
+       holdsAt v' (memberConePin (linkComposition C L) m') = true)
+@@ -414,17 +415,18 @@ theorem crossPackage_bEquiv_rebinds_slot_usable
+     (.get (linkComposition C L).object target ≈b .get C.object target) := by
+   have hpin_m' : holdsAt v' (memberConePin (linkComposition C L) m) = true := by
+     rwa [rebindEquivPin_memberConePin cert] at hpin_m
++  have hjSlot := (slotBook_judge_iff objectName target (linkComposition C L) defItem).2 ⟨hcl_link, hdef⟩
+   have hspec_all : ∀ p ∈ (rebindEquivSlotCandidate objectName target cert defItem).supports,
+       holdsAt v' p = true := by
+     intro p hp
+-    simp only [rebindEquivSlotCandidate, Candidate.supports, coneSupports, List.mem_map] at hp
++    simp only [rebindEquivSlotCandidate, slotBook_supports_of_judge hjSlot, coneSupports, List.mem_map] at hp
+     obtain ⟨m', hm', rfl⟩ := hp
+     by_cases heq : m' = m
+     · subst heq; exact hpin_m'
+     · exact hcone_rest m' hm' heq
+   have hspec_us : specSlot.usable (holdsAt v') (rebindEquivSlotCandidate objectName target cert defItem) = true :=
+     (usable_iff specSlot (holdsAt v') (rebindEquivSlotCandidate objectName target cert defItem)).2
+-      ⟨hcl_link, hspec_all⟩
++      ⟨hjSlot, hspec_all⟩
+   obtain ⟨hj, hall⟩ := (usable_iff (transportSlot o) (Support.holds C s) c).1 htrans_us
+   have hj' : (transportSlot o).judge (rebindEquivTransportCert cert s c) = true := hj
+   have hall' : ∀ sp' ∈ (transportSlot o).supports (rebindEquivTransportCert cert s c),
+diff --git a/lean/tests/metasystem/FutamuraAndObjectsTest.lean b/lean/tests/metasystem/FutamuraAndObjectsTest.lean
+index 9dae83ae..a6a318a8 100644
+--- a/lean/tests/metasystem/FutamuraAndObjectsTest.lean
++++ b/lean/tests/metasystem/FutamuraAndObjectsTest.lean
+@@ -316,6 +316,31 @@ example :
+ #print axioms extractReadMembers_conservative
+ #print axioms extractReadMembers_mutation_invariant
+ #print axioms candidate_supports_conservative
++private def slotChain (n : Nat) : Composition :=
++  ⟨{ name := "base", metadata := .record [], fields :=
++    [("a", .get (.bound 1) "b"), ("b", .get (.bound 1) "c"),
++     ("c", .get (.bound 1) "d"), ("d", .nat n)], flat := true }, [], []⟩
++
++-- The real object changes at distance three. The original emitted artifact remains valid
++-- at its own view, and both the stale input and a replacement payload lose admission.
++#guard slotReadCone (slotChain 0) "a" == ["a", "b", "c", "d"]
++#guard match emittedMember (slotChain 0) "a" with
++  | none => false
++  | some d =>
++    let usable (n : Nat) (x : LeafDef) := specSlot.usable (holdsAt (viewOf 0 "obj" (slotChain n)))
++      (.slotBook "obj" "a" (slotChain 0) x)
++    usable 0 d && !(usable 1 d) && !(usable 0 {d with code := .nat 99}) &&
++      !(usable 0 {d with reads := []}) && !(usable 0 {d with member := "b"})
++#guard match Obend.Law.run 50 (.get (slotChain 0).object "a"),
++    Obend.Law.run 50 (.get (slotChain 1).object "a") with
++  | some (.nat 0), some (.nat 1) => true
++  | _, _ => false
++
++#tooth Obend.Leaf.slotBook_forged_def_rejected by
++  mutation Obend.Leaf.Candidate.judge := fun _ => true
++
++#print axioms slotBook_usable_member_eq
++#print axioms slotBook_forged_def_rejected
+ #print axioms slotBook_moved_pin_blocks
+ #print axioms transportSlot_usable_of_disjoint_overlay
+ #print axioms symUnfold_linkComposition_of_not_mem
+diff --git a/lean/tests/metasystem/HouyhnhnmMetatheoryTest.lean b/lean/tests/metasystem/HouyhnhnmMetatheoryTest.lean
+index fee5e1c4..ac9e288a 100644
+--- a/lean/tests/metasystem/HouyhnhnmMetatheoryTest.lean
++++ b/lean/tests/metasystem/HouyhnhnmMetatheoryTest.lean
+@@ -197,13 +197,66 @@ example : ValidHistoryRefactoring := demoRefactoring
+ 
+ def safeAddTerm : Term := .binary .add (.nat 19) (.nat 23)
+ 
+--- All 3 regimes (`Term`, `Machine`, `RTL`) genuinely step `19 + 23` to `42` and charge 1 cycle!
++-- Term and RTL use a coarser grain. The machine charges each demand transition.
+ #guard match termCanonicalRegime.stepMetered ⟨0, 0, 0, 2, 0⟩ safeAddTerm with
+   | (.nat 42, g) => g == oneCycleGrade
+   | _ => false
+-#guard match machineHeapRegime.stepMetered ⟨0, 0, 0, 2, 0⟩ (Obend.Core.Machine.initial safeAddTerm) with
+-  | (st', g) =>
+-      (match reifyMachineDag st' with | .ok (.nat 42) => true | _ => false) && g == oneCycleGrade
++#guard match machineHeapRegime.stepMetered oneCycleGrade (Obend.Core.Machine.initial safeAddTerm) with
++  | (⟨_, .evaluate (.nat 19) [], [.binaryLeft .add (.nat 23) []]⟩, g) => g == oneCycleGrade
++  | _ => false
++
++private def meteredResult (ticks : Nat) (st : State) : State × Nat :=
++  match ticks with
++  | 0 => (st, 0)
++  | k + 1 =>
++    let (next, grade) := machineHeapRegime.stepMetered oneCycleGrade st
++    let (last, spend) := meteredResult k next
++    (last, grade.cycles + spend)
++
++#guard match meteredResult 9 (Obend.Core.Machine.initial safeAddTerm) with
++  | (⟨_, .complete (.natural 42), []⟩, 6) => true
++  | _ => false
++#guard match meteredResult 10 (Obend.Core.Machine.initial (.app (.lam (.bound 0)) (.nat 7))) with
++  | (⟨_, .complete (.natural 7), []⟩, 8) => true
++  | _ => false
++#guard match meteredResult 2 (Obend.Core.Machine.initial (.perform (.nat 7))) with
++  | (⟨_, .yielded 0, []⟩, 1) => true
++  | _ => false
++
++#guard match meteredResult 1 (Obend.Core.Machine.initial (.perform (.nat 7))) with
++  | (st, 1) =>
++    match Obend.Core.Machine.resume (.nat 23) st with
++    | some next => match meteredResult 3 next with
++      | (⟨_, .complete (.natural 23), []⟩, 2) => true
++      | _ => false
++    | none => false
++  | _ => false
++
++-- Refusal is charged on entry. An absorbing refused state costs zero thereafter.
++#guard match meteredResult 3 (Obend.Core.Machine.initial (.hole 0 [])) with
++  | (⟨_, .refused .unresolvedHole, _⟩, 1) => true
++  | _ => false
++
++-- The update reached after allocating a fix knot is runnable even when the one-step
++-- readback certificate cannot join the two source terms.
++#guard
++  let st := Obend.Core.Machine.stepRaw
++    (Obend.Core.Machine.initial (.fix (.lam (.lam (.nat 5))) (.record [])))
++  let (next, spend) := machineHeapRegime.stepMetered oneCycleGrade st
++  !checkReifiedStep st next && spend == oneCycleGrade &&
++    (match next.stack with | [.update 0] => true | _ => false)
++
++#tooth Obend.Metatheory.SponsorAndMigration.stepMachineKnot_of_tick by
++  mutation Obend.Metatheory.SponsorAndMigration.stepMachineKnot := fun _ => none
++
++#print axioms validSponsorTrace_accounting
++#print axioms validSponsorTrace_preserves_invariants
++#print axioms machineHeapRegime_charges_raw_step
++#tooth Obend.Core.MachineReify.readbacksJoin_sound by
++  mutation Obend.Core.MachineReify.readbacksJoin := fun _ _ => true
++
++#print axioms reifyMachineDag_step_iequiv
++#print axioms stepMachineKnot_eq_raw
+ #guard match rtlWordRegime.lower safeAddTerm with
+   | some c =>
+       let (c', g) := rtlWordRegime.stepMetered ⟨0, 0, 0, 2, 0⟩ c
+diff --git a/lean/tests/metasystem/SlotReceiptIntentionRevivalTest.lean b/lean/tests/metasystem/SlotReceiptIntentionRevivalTest.lean
+index 2521a5d6..aacf05f9 100644
+--- a/lean/tests/metasystem/SlotReceiptIntentionRevivalTest.lean
++++ b/lean/tests/metasystem/SlotReceiptIntentionRevivalTest.lean
+@@ -46,6 +46,7 @@ import all Obend.Intention
+ import all Obend.Slot.Budget
+ import all Obend.Equiv.Clairvoyant
+ import all Obend.Equiv.Cost
++import all Obend.Core.HeapImage
+ import all Obend.Receipt.Merkle
+ import all Obend.Fold.Collapse
+ import all Obend.Reasons
+@@ -146,11 +147,41 @@ def transportCandV1 : SlotCandidate String :=
+   , ⟨0x30313233#256, [0xCC, 0x03]⟩
+   , ⟨0x40414243#256, [0xDD, 0x04]⟩ ]
+ 
++abbrev revivalBindings : List (BoundSlot String) :=
++  [⟨codecIface, codecCandV1⟩, ⟨transportIface, transportCandV1⟩]
++
++def revivalLeaves : List SaltedLeaf256 :=
++  [⟨0x10111213#256, bindingPayload (⟨codecIface, codecCandV1⟩ : BoundSlot String)⟩,
++   ⟨0x20212223#256, bindingPayload (⟨transportIface, transportCandV1⟩ : BoundSlot String)⟩,
++   ⟨0x30313233#256, [0xCC, 0x03]⟩, ⟨0x40414243#256, [0xDD, 0x04]⟩]
++
++private theorem revivalReceipt (H : Obend.Digest.HashBytes.Hash) :
++    verifyNonEmptyBlindedMultiproof256 H revivalBindings
++      (buildBlindedMultiproof256 H revivalLeaves [0, 1]) (saltedTreeRoot256 H revivalLeaves) = true := by
++  unfold verifyNonEmptyBlindedMultiproof256
++  have he : openedBindingPayloads (buildBlindedMultiproof256 H revivalLeaves [0, 1]) =
++      expectedBindingPayloads revivalBindings := by
++    rw [openedBindingPayloads_build _ _ _ (by decide)]
++    rfl
++  rw [he, beq_self_eq_true, buildBlindedMultiproof256_queriedIndices,
++    verifyBlindedMultiproof256_complete H revivalLeaves [0, 1] (by decide)]
++  rfl
++
++/-- The old fixture has a valid root and the right positions, but its payloads describe neither binding. -/
++theorem unrelated_receipt_rejected (H : Obend.Digest.HashBytes.Hash) :
++    let p := buildBlindedMultiproof256 H sampleLeaves256 [0, 1]
++    let r := saltedTreeRoot256 H sampleLeaves256
++    verifyBlindedMultiproof256 H p r = true ∧
++      verifyNonEmptyBlindedMultiproof256 H revivalBindings p r = false := by
++  refine ⟨verifyBlindedMultiproof256_complete H _ _ (by decide), unrelated_opening_rejected _ _ _ _ ?_⟩
++  rw [openedBindingPayloads_build _ _ _ (by decide)]
++  decide +kernel
++
+ /-- End-to-end 5-organ synthesis:
+ 1. `negotiateSlots` prunes `codecCandOverBudget` locally and `codecCandV2` by arc-consistency,
+    selecting `[codecCandV1, transportCandV1]` in 1 round and conserving Clairvoyant budget.
+ 2. Shared `"keccak-lut"` resource cost is strictly subadditive (`glued < unglued`).
+-3. 256-bit `cSHAKE256` blinded multiproof over `[0, 3]` verifies and redacts middle leaves `[1, 2]`.
++3. 256-bit `cSHAKE256` blinded multiproof over `[0, 1]` verifies and redacts leaves `[2, 3]`.
+ 4. `diagnoseDialecticalBlame` certifies admissibility (`.inl cert`) with `"admissible:realization"`
+    `.supported` in the unique GL stable equilibrium of `buildDialecticalAuditBase`. -/
+ theorem endToEnd_schelling_slot_receipt_equilibrium_certified :
+@@ -158,8 +189,8 @@ theorem endToEnd_schelling_slot_receipt_equilibrium_certified :
+       [ ⟨codecIface, [codecCandOverBudget, codecCandV2, codecCandV1]⟩
+       , ⟨transportIface, [transportCandV1]⟩ ]
+     let costOf : String → Nat := fun r => if r == "keccak-lut" then 10 else 1
+-    let proof := buildBlindedMultiproof256 cshakeMultiproofHash sampleLeaves256 [0, 3]
+-    let root := saltedTreeRoot256 cshakeMultiproofHash sampleLeaves256
++    let proof := buildBlindedMultiproof256 cshakeMultiproofHash revivalLeaves [0, 1]
++    let root := saltedTreeRoot256 cshakeMultiproofHash revivalLeaves
+     ∃ realizer cert,
+       negotiateSlots revivalKinds revivalIntention () proposals = .ok realizer ∧
+       realizer.bindings = [⟨codecIface, codecCandV1⟩, ⟨transportIface, transportCandV1⟩] ∧
+@@ -171,7 +202,7 @@ theorem endToEnd_schelling_slot_receipt_equilibrium_certified :
+       status (buildDialecticalAuditBase revivalKinds revivalIntention () cshakeMultiproofHash
+         realizer.bindings proof root) realizationAdmissibleAtom = .supported := by
+   dsimp only
+-  have hVer := verifyBlindedMultiproof256_complete cshakeMultiproofHash sampleLeaves256 [0, 3] (by decide)
++  have hVer := verifyBlindedMultiproof256_complete cshakeMultiproofHash revivalLeaves [0, 1] (by decide)
+   have hAudOver :
+       checkCandidateLocal revivalKinds revivalIntention () codecIface codecCandOverBudget = false := by
+     simp (config := { decide := true }) [checkCandidateLocal, auditCandidateLocal,
+@@ -213,23 +244,18 @@ theorem endToEnd_schelling_slot_receipt_equilibrium_certified :
+       findFirstGluingConflict
+         [⟨codecIface, codecCandV1⟩, ⟨transportIface, transportCandV1⟩] = none := by
+     simp [findFirstGluingConflict, findIncompatiblePeer, hGluePair]
+-  have hNonEmpty :
+-      verifyNonEmptyBlindedMultiproof256 cshakeMultiproofHash
+-        (buildBlindedMultiproof256 cshakeMultiproofHash sampleLeaves256 [0, 3])
+-        (saltedTreeRoot256 cshakeMultiproofHash sampleLeaves256) = true := by
+-    unfold verifyNonEmptyBlindedMultiproof256
+-    rw [buildBlindedMultiproof256_queriedIndices, hVer]
+-    rfl
++  have hNonEmpty := revivalReceipt cshakeMultiproofHash
++  unfold revivalBindings at hNonEmpty
+   have hInl :
+       diagnoseDialecticalBlame revivalKinds revivalIntention () cshakeMultiproofHash
+         [⟨codecIface, codecCandV1⟩, ⟨transportIface, transportCandV1⟩]
+-        (buildBlindedMultiproof256 cshakeMultiproofHash sampleLeaves256 [0, 3])
+-        (saltedTreeRoot256 cshakeMultiproofHash sampleLeaves256) =
++        (buildBlindedMultiproof256 cshakeMultiproofHash revivalLeaves [0, 1])
++        (saltedTreeRoot256 cshakeMultiproofHash revivalLeaves) =
+       .inl { supportedAtoms :=
+                (buildDialecticalAuditState revivalKinds revivalIntention () cshakeMultiproofHash
+                  [⟨codecIface, codecCandV1⟩, ⟨transportIface, transportCandV1⟩]
+-                 (buildBlindedMultiproof256 cshakeMultiproofHash sampleLeaves256 [0, 3])
+-                 (saltedTreeRoot256 cshakeMultiproofHash sampleLeaves256)).kept.1
++                 (buildBlindedMultiproof256 cshakeMultiproofHash revivalLeaves [0, 1])
++                 (saltedTreeRoot256 cshakeMultiproofHash revivalLeaves)).kept.1
+              slotCount := 2
+              totalDeclaredBudget := 4 } := by
+     unfold diagnoseDialecticalBlame
+@@ -240,7 +266,7 @@ theorem endToEnd_schelling_slot_receipt_equilibrium_certified :
+     rw [hSlotsOk, hMapIf, hGraphOk, hGlueOk, hNonEmpty, hBud]
+     rfl
+   refine ⟨⟨[⟨codecIface, codecCandV1⟩, ⟨transportIface, transportCandV1⟩], 1⟩, _,
+-    hNeg, rfl, ?_, hVer, hInl, (diagnoseDialecticalBlame_inl_sound hInl).2.2.2.2.2.1⟩
++    hNeg, rfl, ?_, hVer, hInl, (diagnoseDialecticalBlame_inl_sound hInl).2.2.2.2.2.2.1⟩
+   exact gluedSharedResourceCost_lt_of_shared_bindings
+     (fun r => if r == "keccak-lut" then 10 else 1)
+     ⟨codecIface, codecCandV1⟩ ⟨transportIface, transportCandV1⟩ []
+@@ -260,7 +286,7 @@ theorem multiproof_adversarial_indices_rejected (H : Obend.Digest.HashBytes.Hash
+     verifyBlindedMultiproof256 H pDup root = false ∧
+     verifyBlindedMultiproof256 H pUnsorted root = false ∧
+     verifyBlindedMultiproof256 H pOob root = false ∧
+-    verifyNonEmptyBlindedMultiproof256 H pZeroQuery root = false ∧
++    verifyNonEmptyBlindedMultiproof256 H revivalBindings pZeroQuery root = false ∧
+     verifyBlindedMultiproof256 H pMismatchSpan root = false := by
+   dsimp only
+   refine ⟨?_, ?_, ?_, rfl, ?_⟩
+@@ -407,8 +433,8 @@ theorem cyclic_reasons_defeat_graphs_terminate_with_blame :
+     let bPos3Cycle : Base := { explanations := [rAB, rBC, rCA] }
+     let bFallback1 : Base := { observations := [obsOk], explanations := [rAB, rBC, rCA, rGood] }
+     let bFallback2 : Base := { observations := [obsOk], explanations := [rGood, rAB, rBC, rCA] }
+-    let proof := buildBlindedMultiproof256 cshakeMultiproofHash sampleLeaves256 [0]
+-    let root := saltedTreeRoot256 cshakeMultiproofHash sampleLeaves256
++    let proof := buildBlindedMultiproof256 cshakeMultiproofHash revivalLeaves [0, 1]
++    let root := saltedTreeRoot256 cshakeMultiproofHash revivalLeaves
+     let bs := [⟨codecIface, codecCandV1⟩, ⟨transportIface, transportCandV1⟩]
+     diagnoseDialecticalBlame revivalKinds revivalIntention () cshakeMultiproofHash
+       bs proof root bOdd (some "p") =
+@@ -431,7 +457,7 @@ theorem cyclic_reasons_defeat_graphs_terminate_with_blame :
+         bs proof root bFallback2 (some "a") with
+      | .inl _ => true | .inr _ => false) = true := by
+   dsimp only
+-  have hVer := verifyBlindedMultiproof256_complete cshakeMultiproofHash sampleLeaves256 [0] (by decide)
++  have hVer := verifyBlindedMultiproof256_complete cshakeMultiproofHash revivalLeaves [0, 1] (by decide)
+   have hAudC : auditCandidateLocal revivalKinds revivalIntention () codecIface codecCandV1 = none := by
+     simp (config := { decide := true }) [auditCandidateLocal, checkSlotCostContract,
+       sameObservedLiteral, codecIface, codecCandV1]
+@@ -450,15 +476,10 @@ theorem cyclic_reasons_defeat_graphs_terminate_with_blame :
+       findFirstGluingConflict
+         [⟨codecIface, codecCandV1⟩, ⟨transportIface, transportCandV1⟩] = none := by
+     simp [findFirstGluingConflict, findIncompatiblePeer, hGluePair]
+-  have hNonEmpty :
+-      verifyNonEmptyBlindedMultiproof256 cshakeMultiproofHash
+-        (buildBlindedMultiproof256 cshakeMultiproofHash sampleLeaves256 [0])
+-        (saltedTreeRoot256 cshakeMultiproofHash sampleLeaves256) = true := by
+-    unfold verifyNonEmptyBlindedMultiproof256
+-    rw [buildBlindedMultiproof256_queriedIndices, hVer]
+-    rfl
+-  generalize buildBlindedMultiproof256 cshakeMultiproofHash sampleLeaves256 [0] = proof at hNonEmpty ⊢
+-  generalize saltedTreeRoot256 cshakeMultiproofHash sampleLeaves256 = root at hNonEmpty ⊢
++  have hNonEmpty := revivalReceipt cshakeMultiproofHash
++  unfold revivalBindings at hNonEmpty
++  generalize buildBlindedMultiproof256 cshakeMultiproofHash revivalLeaves [0, 1] = proof at hNonEmpty ⊢
++  generalize saltedTreeRoot256 cshakeMultiproofHash revivalLeaves = root at hNonEmpty ⊢
+   have hOdd :
+       ({ base := { explanations := [{ name := "odd", concl := "p", pos := [], neg := ["p"] }] }
+          kept := judge { explanations := [{ name := "odd", concl := "p", pos := [], neg := ["p"] }] } } : State).status "p" =
+@@ -603,6 +624,17 @@ theorem clairvoyant_cost_boundary_sharp :
+ #tooth Obend.Reasons.traceUnsupportedRoot_sound by
+   mutation Obend.Reasons.traceUnsupportedRoot := fun _ x => .unexplained x
+ 
++#tooth Obend.Reasons.DialecticalBlame.bindingPayload_injective by
++  mutation Obend.Reasons.DialecticalBlame.bindingPayload := fun _ => []
++
++#tooth unrelated_receipt_rejected by
++  mutation Obend.Reasons.DialecticalBlame.verifyNonEmptyBlindedMultiproof256 :=
++    fun H _ p r => !p.queriedIndices.isEmpty && verifyBlindedMultiproof256 H p r
++
++#print axioms receipt_bindings_unique
++#print axioms bindingPayload_injective
++#print axioms unrelated_receipt_rejected
++
+ #tooth Obend.Reasons.DialecticalBlame.diagnoseDialecticalBlame_inl_sound by
+   mutation Obend.Reasons.DialecticalBlame.diagnoseDialecticalBlame :=
+     fun _ _ _ _ _ _ _ _ _ => .inl ⟨[], 0, 0⟩

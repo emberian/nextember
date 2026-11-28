@@ -1,0 +1,5 @@
+[**What a program could have been**](</Users/ember/ember/expansive-crawl-2026-11-27/11-astra-ltu.md>) contains 72 finds, my ten favorites, and ten further trails. Each find has a dated quotation, an account of what held it back, and an experiment with a machine-checkable outcome. All 46 later LtU citations include Wayback copies. The seven C2 citations use wiki revision dates.
+
+The two I most want to see attempted are **recovering a violin maker’s lost construction language** and **building Gács and Levin’s experimental geometry of computation**. The first asks whether a recipe inferred from surviving instruments can predict an arc of wood hidden from the investigator. The second asks whether a distributed algorithm can still elect a leader after you remove the addresses its simulator silently gave it.
+
+The one I’d most want to *inhabit* is a Russian-speaking town where you can change who witnessed an event yesterday and hear the difference in what people say today.

@@ -1,0 +1,1503 @@
+diff --git a/lean/Obend/Vault/Cli.lean b/lean/Obend/Vault/Cli.lean
+index 484c3e37..3e262fbe 100644
+--- a/lean/Obend/Vault/Cli.lean
++++ b/lean/Obend/Vault/Cli.lean
+@@ -120,8 +120,8 @@ the page's laws), so no command overwrites a file the person changed. Every chan
+ turn appended to `DIR/.obend/log` before any file is written (`commitTurn`); the world a command
+ starts from is the replay of the log, through `DIR/.obend/checkpoint` where it holds (`recoverLog`); a
+ torn tail is dropped by name and a turn whose files did not land is redone (`recoverForWrite`). The
+-log is appended with a flush and no fsync (Lean's `IO` has none). Recovery covers process interruption;
+-power loss may reorder persisted blocks and selector updates, and is outside this durability guarantee.
++segmented log syncs each block and settles directory changes before retiring a generation.
++Checkpoint and rendered-file publication have separate persistence requirements.
+ `-C DIR` before or after a command runs it in DIR. A kind page's line `environment: PATH` (PATH
+ relative to the vault) names the census's list of the library's names,
+ `.lake/build/census/environment.txt` (`lake build Obend.Census`, or `lake env lean
+diff --git a/lean/Obend/Vault/Log.lean b/lean/Obend/Vault/Log.lean
+index c756ffa4..0fb19b2b 100644
+--- a/lean/Obend/Vault/Log.lean
++++ b/lean/Obend/Vault/Log.lean
+@@ -1167,7 +1167,7 @@ The logical log is unchanged: the same records, checksums and receipt chain. Its
+ 64 KiB files, with every file except the last full. The index is the byte address itself: division
+ selects a segment and remainder selects its byte. A checksummed index names the active segment.
+ Rollover clears the next block before publishing its index, then writes its payload; the preceding
+-segment is flushed first. An interrupted append leaves exactly a prefix, including a torn record.
++segment is synced first. A power cut during an append preserves acknowledged bytes and may tear the pending tail.
+ 
+ `.obend/log` selects a generation atomically. Migration and compaction publish a complete new generation;
+ ordinary appends retain the generation and advance its active index only at segment boundaries. Old monolithic logs are read for migration.
+@@ -1407,43 +1407,104 @@ def readRange (Hb : Bytes → Bytes) (dir : System.FilePath) (start stop : Nat)
+ def readAll (Hb : Bytes → Bytes) (dir : System.FilePath) : IO ByteArray := do
+   readRange Hb dir 0 (← size Hb dir)
+ 
+-/-- Publish a checksummed index with an atomic rename. -/
+-def publish (Hb : Bytes → Bytes) (dir : System.FilePath) (idx : Index) : IO Unit := do
++@[extern "obend_vault_fsync_file"]
++private opaque fsyncFile (h : @& IO.FS.Handle) : IO Unit
++@[extern "obend_vault_open_dir"]
++private opaque openDir (path : @& String) : IO UInt32
++@[extern "obend_vault_fsync_dir"]
++private opaque fsyncDir (fd : UInt32) : IO Unit
++@[extern "obend_vault_close_dir"]
++private opaque closeDir (fd : UInt32) : IO Unit
++
++private def settleDir {α : Type} (dir : System.FilePath) (action : IO α) : IO α := do
++  let fd ← openDir dir.toString
++  try
++    let result ← action
++    fsyncDir fd
++    return result
++  finally closeDir fd
++
++private def writeTempSynced (path : System.FilePath) (bs : ByteArray) : IO Unit := do
++  -- An interrupted rename can leave both names bound to the selected inode.
++  -- Detach a stale temp name before writing any bytes to its replacement.
++  let h ← try IO.FS.Handle.mk path .writeNew catch e =>
++    match e with
++    | .alreadyExists .. => do
++      IO.FS.removeFile path
++      IO.FS.Handle.mk path .writeNew
++    | _ => throw e
++  Obend.Vault.Cost.write h bs
++  fsyncFile h
++
++/-- Arm before mutation: even an EIO followed by process death cannot be
++mistaken for a clean warm retry. A fresh Linux boot has discarded the dirty
++page cache. Other hosts require explicit recovery of an interrupted writer. -/
++private def withTrustedWrite {α : Type} (dir : System.FilePath) (act : IO α) : IO α := do
++  let osDir := dir / ".obend"
++  IO.FS.createDirAll osDir
++  let mut name := "log-writer-pending"
++  if System.Platform.isLinux then
++    let boot := (← IO.FS.readFile "/proc/sys/kernel/random/boot_id").trimAscii.toString
++    unless boot.length == 36 && boot.toList.all (fun c => c.isAlphanum || c == '-') do
++      throw (IO.userError "cannot identify the current storage recovery epoch")
++    name := name ++ "-" ++ boot
++  let pending := osDir / name
++  try IO.FS.createDir pending
++  catch e =>
++    match e with
++    | .alreadyExists .. =>
++      throw (IO.userError s!"vault writer is active or interrupted; storage recovery required ({pending})")
++    | _ => throw e
++  let result ← act
++  -- A failed operation deliberately leaves the live namespace interlock armed.
++  IO.FS.removeDir pending
++  return result
++
++/-- The selector's data and its final name are both durable on return. -/
++private def publishLocked (Hb : Bytes → Bytes) (dir : System.FilePath) (idx : Index) : IO Unit := do
+   let tmp := dir / ".obend" / "log.index-new"
+-  Obend.Vault.Cost.writeFile tmp (indexText Hb idx)
+-  IO.FS.rename tmp (selector dir)
++  settleDir (dir / ".obend") do
++    writeTempSynced tmp (indexText Hb idx).toUTF8
++    IO.FS.rename tmp (selector dir)
+ 
+-/-- Prepare a boundary block before making it reachable. A prior interrupted truncation may have
+-left an orphan here: empty and flush it while it is still unselected, then publish the index.
+-A crash before publication sees the old prefix; after publication sees an empty next block. -/
+-def prepareBoundary (Hb : Bytes → Bytes) (dir : System.FilePath) (idx : Index)
++/-- An orphan's old contents must be unreachable before advancing the selector. -/
++private def prepareBoundaryLocked (Hb : Bytes → Bytes) (dir : System.FilePath) (idx : Index)
+     (bi : Nat) (publishing : Bool) : IO IO.FS.Handle := do
+-  let h ← IO.FS.Handle.mk (block dir idx.generation bi) .write
+-  h.flush
+-  if publishing && bi > idx.active then publish Hb dir ⟨idx.generation, bi⟩
++  let h ← settleDir (root dir / toString idx.generation) do
++    let h ← IO.FS.Handle.mk (block dir idx.generation bi) .write
++    fsyncFile h
++    return h
++  if publishing && bi > idx.active then publishLocked Hb dir ⟨idx.generation, bi⟩
+   return h
+ 
+ /-- Append at a known logical end. Boundary blocks are cleared before publication, then written;
+-a crash at publication is the full predecessor. Blocks are flushed before proceeding. `publishing = false`
++a crash at publication is the full predecessor. Blocks are synced before proceeding. `publishing = false`
+ builds an unselected generation for migration or compaction. -/
+-def appendAt (Hb : Bytes → Bytes) (dir : System.FilePath) (idx : Index) (start : Nat)
++private def appendAtLocked (Hb : Bytes → Bytes) (dir : System.FilePath) (idx : Index) (start : Nat)
+     (b : ByteArray) (publishing : Bool) : IO Unit := do
+   let mut off := 0
+   while off < b.size do
+     let pos := start + off
+     let bi := pos / capacity
+     let len := min (capacity - pos % capacity) (b.size - off)
+-    let h ← if pos % capacity == 0 then prepareBoundary Hb dir idx bi publishing
+-      else IO.FS.Handle.mk (block dir idx.generation bi) .append
++    let h ← if pos % capacity != 0 then IO.FS.Handle.mk (block dir idx.generation bi) .append
++      else if publishing then prepareBoundaryLocked Hb dir idx bi true
++      else IO.FS.Handle.mk (block dir idx.generation bi) .write
+     Obend.Vault.Cost.write h (b.extract off (off + len))
+-    h.flush
++    fsyncFile h
+     off := off + len
+ 
+-def fresh (dir : System.FilePath) : IO Nat := do
++private def buildGeneration {α : Type} (dir : System.FilePath) (fill : Nat → IO α) : IO α := do
+   let mut g ← IO.monoNanosNow
+   while ← (root dir / toString g).pathExists do g := g + 1
+-  IO.FS.createDirAll (root dir / toString g)
+-  return g
++  let generation := root dir / toString g
++  settleDir dir do
++    IO.FS.createDirAll (dir / ".obend")
++    settleDir (dir / ".obend") do
++      IO.FS.createDirAll (root dir)
++      settleDir (root dir) do
++        IO.FS.createDir generation
++        settleDir generation (fill g)
+ 
+ def lastBlock (size : Nat) : Nat := (size - 1) / capacity
+ 
+@@ -1451,42 +1512,66 @@ def lastBlock (size : Nat) : Nat := (size - 1) / capacity
+ def ensure (Hb : Bytes → Bytes) (dir : System.FilePath) : IO Index := do
+   if let some idx ← index Hb dir then return idx
+   let b ← if ← (selector dir).pathExists then Obend.Vault.Cost.readBinFile (selector dir) else pure .empty
+-  let g ← fresh dir
+-  let idx : Index := ⟨g, lastBlock b.size⟩
+-  appendAt Hb dir idx 0 b false
+-  publish Hb dir idx
+-  return idx
++  withTrustedWrite dir do
++    let idx ← buildGeneration dir fun g => do
++      let idx : Index := ⟨g, lastBlock b.size⟩
++      appendAtLocked Hb dir idx 0 b false
++      return idx
++    publishLocked Hb dir idx
++    return idx
+ 
+ def append (Hb : Bytes → Bytes) (dir : System.FilePath) (b : ByteArray) : IO Unit := do
+   let idx ← ensure Hb dir
+-  appendAt Hb dir idx (← sizeOf dir idx) b true
++  withTrustedWrite dir do
++    appendAtLocked Hb dir idx (← sizeOf dir idx) b true
+ 
+ /-- Atomic replacement, used by compaction. The previously selected generation is removed only
+ after publication; an interrupted publication therefore preserves a complete log. -/
+ def replace (Hb : Bytes → Bytes) (dir : System.FilePath) (b : ByteArray) : IO Unit := do
+   let old ← index Hb dir
+-  let g ← fresh dir
+-  let idx : Index := ⟨g, lastBlock b.size⟩
+-  appendAt Hb dir idx 0 b false
+-  publish Hb dir idx
+-  if let some previous := old then
+-    IO.FS.removeDirAll (root dir / toString previous.generation)
++  withTrustedWrite dir do
++    let idx ← buildGeneration dir fun g => do
++      let idx : Index := ⟨g, lastBlock b.size⟩
++      appendAtLocked Hb dir idx 0 b false
++      return idx
++    publishLocked Hb dir idx
++    if let some previous := old then
++      IO.FS.removeDirAll (root dir / toString previous.generation)
+ 
+ /-- Remove a rejected tail. Publish the retained last block before deleting later files; an
+ interrupted truncation can leave only rejected bytes or orphan files, never lose prefix bytes. -/
+ def truncate (Hb : Bytes → Bytes) (dir : System.FilePath) (stop : Nat) : IO Unit := do
+   let idx ← ensure Hb dir
+-  let keep := (stop + capacity - 1) / capacity
+-  publish Hb dir ⟨idx.generation, lastBlock stop⟩
+-  if keep > 0 && stop % capacity != 0 then
+-    let f := block dir idx.generation (keep - 1)
+-    let b ← Obend.Vault.Cost.readBinFile f
+-    let tmp := f.withExtension "tmp"
+-    Obend.Vault.Cost.writeBinFile tmp (b.extract 0 (stop % capacity))
+-    IO.FS.rename tmp f
+-  for j in [keep : idx.active + 1] do
+-    let f := block dir idx.generation j
+-    if ← f.pathExists then IO.FS.removeFile f
++  withTrustedWrite dir do
++    let keep := (stop + capacity - 1) / capacity
++    publishLocked Hb dir ⟨idx.generation, lastBlock stop⟩
++    if keep > 0 && stop % capacity != 0 then
++      let f := block dir idx.generation (keep - 1)
++      let b ← Obend.Vault.Cost.readBinFile f
++      let tmp := f.withExtension "tmp"
++      settleDir (root dir / toString idx.generation) do
++        writeTempSynced tmp (b.extract 0 (stop % capacity))
++        IO.FS.rename tmp f
++    settleDir (root dir / toString idx.generation) do
++      for j in [keep : idx.active + 1] do
++        let f := block dir idx.generation j
++        if ← f.pathExists then IO.FS.removeFile f
++
++-- Low-level callers (including the interrupted-rollover fixture) use the same interlock.
++def publish (Hb : Bytes → Bytes) (dir : System.FilePath) (idx : Index) : IO Unit :=
++  withTrustedWrite dir (publishLocked Hb dir idx)
++
++def prepareBoundary (Hb : Bytes → Bytes) (dir : System.FilePath) (idx : Index)
++    (bi : Nat) (publishing : Bool) : IO IO.FS.Handle :=
++  withTrustedWrite dir (prepareBoundaryLocked Hb dir idx bi publishing)
++
++def appendAt (Hb : Bytes → Bytes) (dir : System.FilePath) (idx : Index) (start : Nat)
++    (b : ByteArray) (publishing : Bool) : IO Unit :=
++  withTrustedWrite dir do
++    if publishing then appendAtLocked Hb dir idx start b true
++    else settleDir (root dir / toString idx.generation) (appendAtLocked Hb dir idx start b false)
++
++def fresh (dir : System.FilePath) : IO Nat := withTrustedWrite dir (buildGeneration dir pure)
+ 
+ end Obend.Vault.SegmentLog
+ 
+diff --git a/lean/lake-manifest.json b/lean/lake-manifest.json
+index a0a3d8c5..9ae84294 100644
+--- a/lean/lake-manifest.json
++++ b/lean/lake-manifest.json
+@@ -1,6 +1,14 @@
+-{"version": "1.2.0",
++{"version": "1.3.0",
+  "packagesDir": ".lake/packages",
+- "packages": [],
++ "packages":
++ [{"type": "path",
++   "scope": "",
++   "name": "vaultsync",
++   "manifestFile": "lake-manifest.json",
++   "inherited": false,
++   "dir": "c",
++   "copy": false,
++   "configFile": "lakefile.lean"}],
+  "name": "obend",
+  "lakeDir": ".lake",
+  "fixedToolchain": false}
+diff --git a/lean/lakefile.toml b/lean/lakefile.toml
+index bf0288f9..8432cdac 100644
+--- a/lean/lakefile.toml
++++ b/lean/lakefile.toml
+@@ -2,6 +2,10 @@ name = "obend"
+ version = "0.0.1"
+ defaultTargets = ["Obend"]
+ 
++[[require]]
++name = "vaultsync"
++path = "c"
++
+ # Three-way build split (2026-11-01; apps and tests moved to tier 2 on 2026-11-04; compiled native
+ # runner `obend-test` and `Teeth.Extracted` split added 2026-11-12). `lake build` builds tier 1, the
+ # library: every definition and proof under `Obend/` except `Obend/Apps/`, `Obend/Teeth/` and
+@@ -16,6 +20,7 @@ defaultTargets = ["Obend"]
+ # `Teeth` and `Census`; the census refuses a module under `Obend/` that neither tier builds.
+ [[lean_lib]]
+ name = "Obend"
++moreLinkObjs = ["vaultsync/vaultSyncO"]
+ defaultFacets = ["leanArts", "shared"]
+ globs = [
+   "Obend", "Obend.Analysis.+", "Obend.Apps.ZkNtt.Goldilocks", "Obend.AssertAxioms", "Obend.AssertCompiled", "Obend.Category.+", "Obend.Consensus.+", "Obend.Crypto.+", "Obend.Fold.*", "Obend.Intention", "Obend.Kind", "Obend.Kind.+", "Obend.Main", "Obend.Paco.+", "Obend.Reasons.*", "Obend.Repair.+", "Obend.Trailblaze.+",
+@@ -128,3 +133,14 @@ root = "Rdna2"
+ name = "obend-litmus-check"
+ srcDir = "tools/litmuscheck"
+ root = "LitmusCheck"
++
++# Hosted segment tests exercise the same native fsync object as the CLI.
++[[lean_exe]]
++name = "vault-segments"
++srcDir = "tests/vault"
++root = "Segments"
++
++[[lean_exe]]
++name = "dragonstyle-emit"
++srcDir = "tests/metasystem"
++root = "DragonStyleShardTest"
+diff --git a/lean/tests/vault/Segments.lean b/lean/tests/vault/Segments.lean
+index 6074e5aa..eb97cb2c 100644
+--- a/lean/tests/vault/Segments.lean
++++ b/lean/tests/vault/Segments.lean
+@@ -14,6 +14,20 @@ def expect (b : Bool) (msg : String) : IO Unit :=
+   unless b do throw (IO.userError msg)
+ 
+ def main (args : List String) : IO Unit := do
++  -- Subprocess entry points for PowerCutBarriers.py (sync fault and warm reopen).
++  match args with
++  | ["replace", dir, value] =>
++    replace hashBytes dir value.toUTF8
++    IO.println "ack"
++    return
++  | ["append", dir, value] =>
++    append hashBytes dir value.toUTF8
++    IO.println "ack"
++    return
++  | ["read", dir] =>
++    IO.println (String.fromUTF8! (← readAll hashBytes dir))
++    return
++  | _ => pure ()
+   let some name := args.head? | throw (IO.userError "pass a fresh fixture directory")
+   let dir : System.FilePath := name
+   if ← dir.pathExists then throw (IO.userError "fixture directory must not already exist")
+diff --git a/lean/Obend/Lower/Pancake/DragonStyleShard.lean b/lean/Obend/Lower/Pancake/DragonStyleShard.lean
+new file mode 100644
+index 00000000..e259d8a9
+--- /dev/null
++++ b/lean/Obend/Lower/Pancake/DragonStyleShard.lean
+@@ -0,0 +1,476 @@
++module
++public import Obend.Lower.Pancake.RefinesClkPan
++public import Obend.Lower.Pancake.ByteMemory
++public import Obend.Lower.Pancake.EmitPnk
++import all Obend.Lower.Pancake.PanSem
++import all Obend.Lower.Pancake.ByteMemory
++import Obend.Tactic.Tooth
++
++public section
++namespace Obend.Lower.Pancake.DragonStyleShard
++
++abbrev word (n : Nat) : Word := BitVec.ofNat 64 n
++private abbrev varE := PExp.lvar
++private def plus (a b : PExp) : PExp := .binop .Add [a,b]
++private def ptr (name : String) := plus (varE name) (varE "i")
++private def copyByte : PStmt := .storeByte (ptr "dst") (.loadByte (ptr "src"))
++private def bump : PStmt := .lassign "i" (plus (varE "i") (.const 1))
++private def copyLoop : PStmt :=
++  .while_ (.cmp .Lower (varE "i") (varE "len")) (.seq copyByte bump)
++private def reject : PStmt := .ret (.const 4294967295)
++private def guardLt (c : Cmp) (a b : PExp) (next : PStmt) : PStmt :=
++  .ite (.cmp c a b) reject next
++
++def echo : PFun := {
++  name := "dn_echo", params := ["src","dst","len","cap"].map (·, .One), exported := true
++  body := guardLt .Less (varE "len") (.const 0) <|
++    guardLt .Less (varE "cap") (.const 0) <|
++    guardLt .Lower (.const 4096) (varE "cap") <|
++    guardLt .Lower (varE "cap") (varE "len") <|
++    .seq (.dec "i" .One (.const 0) copyLoop) (.ret (varE "len")) }
++
++def echoSource := emitPnkFun echo
++
++/-- Forward byte copy, including its precise behavior on overlapping buffers. -/
++def copyOne (m : ByteMemory.Memory) (a b : Word) : ByteMemory.Memory :=
++  ByteMemory.put m b (UInt8.ofBitVec (ByteMemory.read m a))
++
++def copyMem (src dst : Word) (i : Nat) : Nat → ByteMemory.Memory → ByteMemory.Memory
++  | 0, m => m
++  | n+1, m => copyMem src dst (i+1) n (copyOne m (src + word i) (dst + word i))
++termination_by structural n => n
++
++theorem copyMem_frame (src dst z : Word) (i n : Nat) (m : ByteMemory.Memory)
++    (outside : ∀ j, i ≤ j → j < i+n → dst + word j ≠ z) :
++    ByteMemory.read (copyMem src dst i n m) z = ByteMemory.read m z := by
++  induction n generalizing i m with
++  | zero => rfl
++  | succ n ih =>
++    rw [copyMem, ih (i+1) _ (fun j lo hi => outside j (by omega) (by omega))]
++    simp [copyOne, ByteMemory.read_put, outside i (by omega) (by omega)]
++
++private theorem index_ne (p : Word) (a b : Nat) (ha : a < 2^64) (hb : b < 2^64)
++    (ne : a ≠ b) : p + word a ≠ p + word b := by
++  intro h
++  have e : word a = word b := by simpa using h
++  have := congrArg BitVec.toNat e
++  simp [word, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb, ne] at this
++
++theorem copyMem_payload (src dst : Word) (i n j : Nat) (m : ByteMemory.Memory)
++    (bound : i+n < 2^64) (lo : i ≤ j) (hi : j < i+n)
++    (disjoint : ∀ a b, i ≤ a → a < i+n → i ≤ b → b < i+n → dst+word a ≠ src+word b) :
++    ByteMemory.read (copyMem src dst i n m) (dst+word j) = ByteMemory.read m (src+word j) := by
++  induction n generalizing i m with
++  | zero => omega
++  | succ n ih =>
++    rw [copyMem]
++    by_cases e : i = j
++    · subst j
++      rw [copyMem_frame _ _ _ _ _ _ (fun k hk hi => index_ne dst k i (by omega) (by omega) (by omega))]
++      simp [copyOne, ByteMemory.read_put]
++    · rw [ih (i+1) _ (by omega) (by omega) (by omega)
++        (fun a b ha hb hc hd => disjoint a b (by omega) (by omega) (by omega) (by omega))]
++      simp [copyOne, ByteMemory.read_put, disjoint i j (by omega) (by omega) lo hi]
++
++structure Buffers {θ : Type} (s : PanState θ) (src dst : Word) (len : Nat) : Prop where
++  srcPtr : s.locals "src" = some (.word src)
++  dstPtr : s.locals "dst" = some (.word dst)
++  length : s.locals "len" = some (.word (word len))
++  little : s.be = false
++  mapped : ∀ i, i < len →
++    s.memaddrs (byte_align (src + word i)) = true ∧ s.memaddrs (byte_align (dst + word i)) = true
++
++private theorem smallNat (n : Nat) (h : n ≤ 4096) : (word n).toNat = n :=
++  Nat.mod_eq_of_lt (by omega)
++
++private theorem cmp_nat (a b : Nat) (ha : a ≤ 4096) (hb : b ≤ 4096) :
++    word_cmp .Lower (word a) (word b) = decide (a < b) := by
++  simp only [word_cmp, BitVec.ult, smallNat _ ha, smallNat _ hb]
++
++private theorem nonneg (a : Nat) (h : a ≤ 4096) : word_cmp .Less (word a) 0#64 = false := by
++  simp [word_cmp, BitVec.slt_zero_eq_msb, BitVec.msb_eq_decide, smallNat _ h]
++  omega
++
++private def afterByte {θ} (s : PanState θ) (src dst : Word) (i : Nat) : PanState θ :=
++  { s with
++    clock := s.clock - 1
++    locals := FUPDATE s.locals ("i", .word (word (i+1)))
++    memory := copyOne s.memory (src + word i) (dst + word i) }
++
++private theorem body_runs {θ} (s : PanState θ) {src dst : Word} {i len : Nat}
++    (hs : Buffers s src dst len) (hi : s.locals "i" = some (.word (word i))) (lt : i < len) :
++    evaluate (.seq copyByte bump) (dec_clock s) = (.normal, afterByte s src dst i) := by
++  obtain ⟨ha, hb⟩ := hs.mapped _ lt
++  simp [evaluate_seq, copyByte, ptr, plus, bump, evaluate_storeByte, evaluate_assign,
++    dec_clock, word_op, hs.srcPtr, hs.dstPtr, hi, hs.little, mem_load_byte, ha,
++    mem_store_byte_eq hb, is_valid_value_local, set_kvar, set_var, afterByte,
++    copyOne, ByteMemory.put, ByteMemory.read, BitVec.ofNat_add]
++
++private theorem loop_runs {θ} (src dst : Word) (len : Nat) (bound : len ≤ 4096) (rem : Nat) :
++    ∀ i (s : PanState θ), i + rem = len → Buffers s src dst len →
++    s.locals "i" = some (.word (word i)) → rem ≤ s.clock →
++    ∃ t, evaluate copyLoop s = (.normal, t) ∧ t.clock + rem = s.clock ∧
++      t.memory = copyMem src dst i rem s.memory ∧ t.locals "len" = s.locals "len" := by
++  induction rem with
++  | zero =>
++    intro i s hl hs hi _
++    have he : i = len := by omega
++    refine ⟨s, ?_, by omega, rfl, rfl⟩
++    rw [copyLoop, evaluate_while]
++    simp [hi, hs.length, he, cmp_nat len len bound bound]
++  | succ n ih =>
++    intro i s hl hs hi hc
++    have lt : i < len := by omega
++    let u := afterByte s src dst i
++    have hu : Buffers u src dst len :=
++      ⟨by simpa [u, afterByte, FUPDATE] using hs.srcPtr,
++       by simpa [u, afterByte, FUPDATE] using hs.dstPtr,
++       by simpa [u, afterByte, FUPDATE] using hs.length, hs.little, hs.mapped⟩
++    have clk : u.clock = s.clock - 1 := rfl
++    obtain ⟨t, ht, htclk, hm, hv⟩ := ih (i+1) u (by omega) hu
++      (by simp [u, afterByte, FUPDATE]) (by omega)
++    refine ⟨t, ?_, by omega, hm, hv.trans (by simp [u, afterByte, FUPDATE])⟩
++    conv => lhs; rw [copyLoop, evaluate_while]
++    have nz : (s.clock == 0) = false := beq_eq_false_iff_ne.mpr (by omega)
++    simp only [eval_cmp, eval_lvar, hi, hs.length, cmp_nat i len (by omega) bound,
++      decide_eq_true lt, ite_true, nz, body_runs s hs hi lt]
++    exact ht
++
++structure EchoEntry {θ : Type} (src dst : Word) (n cap : Nat) (s : PanState θ) : Prop where
++  buffers : Buffers s src dst n
++  capacity : s.locals "cap" = some (.word (word cap))
++  fits : n ≤ cap
++  bounded : cap ≤ 4096
++
++theorem echo_refinesClkTight {θ} (src dst : Word) (n cap : Nat) :
++    RefinesClkTight (θ := θ) (EchoEntry src dst n cap) echo.body n (fun s r t =>
++      r = .ret (.word (word n)) ∧ t.clock + n = s.clock ∧
++      t.memory = copyMem src dst 0 n s.memory) := by
++  intro s h hc
++  obtain ⟨hs, hv, hn, hb⟩ := h.2
++  let u := { s with locals := FUPDATE s.locals ("i", .word 0#64) }
++  have hu : Buffers u src dst n :=
++    ⟨by simpa [u, FUPDATE] using hs.srcPtr, by simpa [u, FUPDATE] using hs.dstPtr,
++      by simpa [u, FUPDATE] using hs.length, hs.little, hs.mapped⟩
++  obtain ⟨t, ht, htclk, hm, hl⟩ := loop_runs src dst n (by omega) n 0 u (by omega)
++    hu (by simp [u, FUPDATE]) hc
++  let out := empty_locals { t with locals := res_var t.locals ("i", s.locals "i") }
++  have lend : res_var t.locals ("i", s.locals "i") "len" = some (.word (word n)) := by
++    have key := hl.trans hu.length
++    cases hx : s.locals "i" <;> simp [res_var, FUPDATE, DOMSUB, key]
++  have ev : evaluate echo.body s = (.ret (.word (word n)), out) := by
++    simp [echo, guardLt, evaluate_ite, hs.length, hv, nonneg n (by omega), nonneg cap hb,
++      cmp_nat 4096 cap (by decide) hb, cmp_nat cap n hb (by omega),
++      Nat.not_lt.mpr hb, Nat.not_lt.mpr hn, evaluate_seq, evaluate_dec,
++      show evaluate copyLoop {s with locals := FUPDATE s.locals ("i", .word 0#64)} = (.normal,t) from ht,
++      evaluate_ret, lend, out]
++  have wf := evaluate_preserves_stateWF echo.body s h.1
++  rw [ev] at wf
++  change t.clock + n = s.clock at htclk
++  exact ⟨_, _, ev, PanResult.noConfusion, PanResult.noConfusion, by change s.clock ≤ t.clock + n; omega,
++    wf, rfl, htclk, hm⟩
++
++private def regs (src dst : Word) (n cap : Nat) : FMap String PanVal :=
++  FUPDATE (FUPDATE (FUPDATE (FUPDATE FEMPTY ("src", .word src)) ("dst", .word dst))
++    ("len", .word (word n))) ("cap", .word (word cap))
++
++theorem echo_entry_inhabited (src dst : Word) (n cap : Nat) (hn : n ≤ cap) (hc : cap ≤ 4096) :
++    ∃ s : PanState Unit, EntryWF (EchoEntry src dst n cap) s ∧ s.clock ≥ n := by
++  let s := { emptyPanState () n with locals := regs src dst n cap, memaddrs := fun _ => true }
++  exact ⟨s, ⟨emptyPanState_wf () n,
++    ⟨⟨by simp [s, regs, FUPDATE], by simp [s, regs, FUPDATE], by simp [s, regs, FUPDATE],
++      rfl, fun _ _ => ⟨rfl,rfl⟩⟩, by simp [s, regs, FUPDATE], hn, hc⟩⟩, Nat.le_refl _⟩
++
++theorem echo_rejects {θ} (s : PanState θ) (n cap : Word)
++    (hn : s.locals "len" = some (.word n)) (hc : s.locals "cap" = some (.word cap))
++    (invalid : n.slt 0 ∨ cap.slt 0 ∨ 4096 < cap.toNat ∨ cap.toNat < n.toNat) :
++    evaluate echo.body s = (.ret (.word 4294967295), empty_locals s) := by
++  simp only [echo, guardLt, evaluate_ite, eval_cmp, eval_lvar, eval_const, hn, hc, word_cmp]
++  rcases invalid with h | h | h | h
++  all_goals simp_all [BitVec.ult, reject, evaluate_ret] <;> repeat' split <;> simp_all
++
++/-- Four physical cells, including when only two TX leases circulate. Head
++and count are the bounded counterparts of the hosted fixture's ring fields. -/
++structure Ring (α : Type) where
++  slots : Vector α 4
++  head : Fin 4
++  count : Fin 5
++
++private def cell (head offset : Nat) : Fin 4 := ⟨(head+offset)%4, by omega⟩
++
++def Ring.view {α} (q : Ring α) : List α :=
++  List.ofFn (n := q.count.val) fun i => q.slots.get (cell q.head i)
++
++def Ring.peek {α} (q : Ring α) := q.slots.get q.head
++
++def Ring.take {α} (q : Ring α) (_ : 0 < q.count.val) : Ring α :=
++  {q with head := cell q.head 1, count := ⟨q.count-1, by have := q.count.isLt; omega⟩}
++
++def Ring.put {α} (q : Ring α) (v : α) (room : q.count.val < 4) : Ring α :=
++  {q with
++    slots := q.slots.set (cell q.head q.count).val v (cell q.head q.count).isLt
++    count := ⟨q.count+1, by omega⟩}
++
++theorem ring_take_fifo {α} (q : Ring α) (ready : 0 < q.count.val) :
++    q.view = q.peek :: (q.take ready).view := by
++  obtain ⟨slots, head, ⟨n,hn⟩⟩ := q
++  cases n with
++  | zero => contradiction
++  | succ n =>
++    simp only [Ring.view, Ring.take, Ring.peek, List.ofFn_succ, Nat.add_one_sub_one]
++    congr 1
++    · congr 1; apply Fin.ext; simp [cell, Nat.mod_eq_of_lt head.isLt]
++    · congr 1; funext i; congr 1; apply Fin.ext
++      dsimp [cell]
++      omega
++
++theorem ring_put_fifo {α} (q : Ring α) (v : α) (room : q.count.val < 4) :
++    (q.put v room).view = q.view ++ [v] := by
++  simp only [Ring.view, Ring.put, List.ofFn_succ_last]
++  congr 1
++  · congr 1; funext i
++    change (q.slots.set _ v _)[(cell q.head i.val).val] = q.slots[(cell q.head i.val).val]
++    apply Vector.getElem_set_ne
++    dsimp [cell]
++    have := i.isLt
++    omega
++  · congr 1
++    exact Vector.getElem_set_self _
++
++/-- A snapshot of the four driver/shard ownership queues. Slot numbers name
++boot-allocated buffers, independent of the packet lengths stored in them. -/
++structure Packet where
++  slot : UInt16
++  length : Nat
++  deriving DecidableEq
++
++structure Shard where
++  rxActive : List Packet
++  rxFree : List UInt16
++  txFree : List UInt16
++  txActive : List Packet
++  observed : UInt64
++  memory : ByteMemory.Memory
++
++structure Layout where
++  rx : UInt16 → Word
++  tx : UInt16 → Word
++  capacity : Nat
++
++inductive Stop | budget | idle | backpressure | invalid
++  deriving DecidableEq, Repr
++
++private def publishPacket (s : Shard) (rx : Packet) (rs : List Packet) (tx : UInt16)
++    (ts : List UInt16) (m : ByteMemory.Memory) : Shard :=
++  ⟨rs, s.rxFree ++ [rx.slot], ts, s.txActive ++ [⟨tx, rx.length⟩], s.observed + 1, m⟩
++
++/-- One owner, one wake. Reserve TX before consuming RX or advancing observation.
++The persistent result is the next wake's entry. Queues are the FIFO specification
++of the fixed circular buffers in dragonstyle_shard.c. -/
++def stepBoundedBatch (layout : Layout) : Nat → Shard → Stop × Shard
++  | 0, s => (.budget, s)
++  | b+1, s =>
++    match s.rxActive, s.txFree with
++    | [], _ => (.idle, s)
++    | _ :: _, [] => (.backpressure, s)
++    | rx :: rs, tx :: ts =>
++      if rx.length ≤ layout.capacity ∧ layout.capacity ≤ 4096 then
++        let m := copyMem (layout.rx rx.slot) (layout.tx tx) 0 rx.length s.memory
++        stepBoundedBatch layout b (publishPacket s rx rs tx ts m)
++      else (.invalid, s)
++termination_by structural b => b
++
++structure FixedShard where
++  rxActive : Ring Packet
++  rxFree : Ring UInt16
++  txFree : Ring UInt16
++  txActive : Ring Packet
++  observed : UInt64
++  memory : ByteMemory.Memory
++  rxPool : rxActive.count.val + rxFree.count.val ≤ 4
++  txPool : txFree.count.val + txActive.count.val ≤ 4
++
++def FixedShard.project (s : FixedShard) : Shard :=
++  ⟨s.rxActive.view, s.rxFree.view, s.txFree.view, s.txActive.view, s.observed, s.memory⟩
++
++private def transfer (l : Layout) (s : FixedShard)
++    (rx : 0 < s.rxActive.count.val) (tx : 0 < s.txFree.count.val) : FixedShard :=
++  let p := s.rxActive.peek
++  let id := s.txFree.peek
++  let rroom : s.rxFree.count.val < 4 := by have := s.rxPool; omega
++  let troom : s.txActive.count.val < 4 := by have := s.txPool; omega
++  { rxActive := s.rxActive.take rx
++    rxFree := s.rxFree.put p.slot rroom
++    txFree := s.txFree.take tx
++    txActive := s.txActive.put ⟨id,p.length⟩ troom
++    observed := s.observed + 1
++    memory := copyMem (l.rx p.slot) (l.tx id) 0 p.length s.memory
++    rxPool := by dsimp [Ring.take, Ring.put]; have := s.rxPool; omega
++    txPool := by dsimp [Ring.take, Ring.put]; have := s.txPool; omega }
++
++def fixedBatch (l : Layout) : Nat → FixedShard → Stop × FixedShard
++  | 0, s => (.budget, s)
++  | b+1, s =>
++    if rx : 0 < s.rxActive.count.val then
++      if tx : 0 < s.txFree.count.val then
++        if s.rxActive.peek.length ≤ l.capacity ∧ l.capacity ≤ 4096 then
++          fixedBatch l b (transfer l s rx tx)
++        else (.invalid,s)
++      else (.backpressure,s)
++    else (.idle,s)
++termination_by structural b => b
++
++private theorem empty_ring {α} (q : Ring α) (h : ¬ 0 < q.count.val) : q.view = [] := by
++  apply List.eq_nil_of_length_eq_zero
++  simpa [Ring.view] using Nat.eq_zero_of_not_pos h
++
++theorem fixedBatch_refines (l : Layout) (b : Nat) (s : FixedShard) :
++    Prod.map id FixedShard.project (fixedBatch l b s) = stepBoundedBatch l b s.project := by
++  induction b generalizing s with
++  | zero => rfl
++  | succ b ih =>
++    rw [fixedBatch, stepBoundedBatch]
++    by_cases rx : 0 < s.rxActive.count.val
++    · by_cases tx : 0 < s.txFree.count.val
++      · simp only [rx, tx, dite_true, FixedShard.project, ring_take_fifo _ rx, ring_take_fifo _ tx]
++        split
++        · rw [ih]
++          simp [transfer, FixedShard.project, publishPacket, ring_put_fifo]
++        · simp [FixedShard.project, ring_take_fifo _ rx, ring_take_fifo _ tx]
++      · simp [rx, tx, FixedShard.project, ring_take_fifo _ rx, empty_ring _ tx]
++    · simp [rx, FixedShard.project, empty_ring _ rx]
++
++def owners (s : Shard) (id : UInt16) : Nat × Nat :=
++  ((s.rxActive.map Packet.slot ++ s.rxFree).count id,
++   (s.txActive.map Packet.slot ++ s.txFree).count id)
++
++theorem bounded_ring_conservation (layout : Layout) (b : Nat) (s : Shard) :
++    let t := (stepBoundedBatch layout b s).2
++    ∃ k, k ≤ b ∧ t.rxActive = s.rxActive.drop k ∧
++      t.txFree = s.txFree.drop k ∧ t.txActive.length = s.txActive.length + k ∧
++      t.observed = s.observed + UInt64.ofNat k ∧ ∀ id, owners t id = owners s id := by
++  induction b generalizing s with
++  | zero => exact ⟨0, Nat.zero_le _, rfl, rfl, rfl, by simp [stepBoundedBatch], fun _ => rfl⟩
++  | succ b ih =>
++    unfold stepBoundedBatch
++    split
++    · exact ⟨0, Nat.zero_le _, rfl, rfl, rfl, by simp, fun _ => rfl⟩
++    · exact ⟨0, Nat.zero_le _, rfl, rfl, rfl, by simp, fun _ => rfl⟩
++    next rx rs tx ts hr ht =>
++      split
++      · obtain ⟨k, hk, ha, hf, hp, ho, hw⟩ := ih (publishPacket s rx rs tx ts _)
++        refine ⟨k+1, by omega, ?_, ?_, ?_, ?_, ?_⟩
++        · simpa [hr, publishPacket] using ha
++        · simpa [ht, publishPacket] using hf
++        · simpa [publishPacket, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hp
++        · simpa [publishPacket, UInt64.ofNat_add, UInt64.add_assoc, UInt64.add_comm] using ho
++        · intro id
++          rw [hw]
++          simp [owners, publishPacket, hr, ht, List.count_append, List.count_cons]
++          omega
++      · exact ⟨0, Nat.zero_le _, rfl, rfl, rfl, by simp, fun _ => rfl⟩
++
++theorem tx_full_preserves_rx (l : Layout) (s : Shard) (b : Nat)
++    (rx : s.rxActive ≠ []) (tx : s.txFree = []) :
++    stepBoundedBatch l (b+1) s = (.backpressure,s) := by
++  cases h : s.rxActive <;> simp_all [stepBoundedBatch]
++
++/-- Relate a complete batch to a sequence of calls to the actual echo AST.
++The boot arena maps both pools; the proof budgets exactly the sum of RX lengths
++in the serviced prefix. Each host export invocation starts with its four locals. -/
++private def enter (m : ByteMemory.Memory) (a d : Word) (n cap fuel : Nat) : PanState Unit :=
++  { emptyPanState () fuel with
++    locals := regs a d n cap
++    memaddrs := fun _ => true
++    memory := m }
++
++def runBatch (l : Layout) : Nat → Nat → Shard → Option (Stop × Shard × Nat)
++  | 0, fuel, s => some (.budget, s, fuel)
++  | b+1, fuel, s =>
++    match s.rxActive, s.txFree with
++    | [], _ => some (.idle, s, fuel)
++    | _ :: _, [] => some (.backpressure, s, fuel)
++    | rx :: rs, tx :: ts =>
++      if rx.length ≤ l.capacity ∧ l.capacity ≤ 4096 then
++        let arg := enter s.memory (l.rx rx.slot) (l.tx tx) rx.length l.capacity fuel
++        let (result, t) := evaluate echo.body arg
++        if result == .ret (.word (word rx.length)) then
++          runBatch l b t.clock (publishPacket s rx rs tx ts t.memory)
++        else none
++      else some (.invalid,s,fuel)
++termination_by structural b => b
++
++private theorem enoughFuel (prior width fuel left used cap : Nat) (hf : prior+width ≤ fuel)
++    (hc : left + used = fuel) (hu : used ≤ cap) (hb : cap ≤ width) : prior ≤ left := by omega
++
++theorem batch_exec_refines (l : Layout) (b fuel : Nat) (s : Shard) (hf : b * 4096 ≤ fuel) :
++    ∃ remaining, runBatch l b fuel s =
++      some ((stepBoundedBatch l b s).1, (stepBoundedBatch l b s).2, remaining) ∧
++      remaining ≤ fuel ∧ fuel ≤ remaining + b * 4096 := by
++  induction b generalizing s fuel with
++  | zero => exact ⟨fuel, rfl, Nat.le_refl _, by simp⟩
++  | succ b ih =>
++    rw [Nat.succ_mul] at hf
++    simp only [runBatch, stepBoundedBatch]
++    split
++    · exact ⟨fuel, rfl, Nat.le_refl _, by omega⟩
++    · exact ⟨fuel, rfl, Nat.le_refl _, by omega⟩
++    next rx rs tx ts _ _ =>
++      split
++      next valid =>
++        let arg := enter s.memory (l.rx rx.slot) (l.tx tx) rx.length l.capacity fuel
++        have entry : EntryWF (EchoEntry (l.rx rx.slot) (l.tx tx) rx.length l.capacity) arg :=
++          ⟨emptyPanState_wf () fuel, ⟨⟨by simp [arg, enter, regs, FUPDATE],
++            by simp [arg, enter, regs, FUPDATE], by simp [arg, enter, regs, FUPDATE],
++            rfl, fun _ _ => ⟨rfl,rfl⟩⟩, by simp [arg, enter, regs, FUPDATE], valid.1, valid.2⟩⟩
++        obtain ⟨r,t,ev,_,_,_,_,hr,hclk,hm⟩ :=
++          echo_refinesClkTight _ _ _ _ arg entry (by change rx.length ≤ fuel; omega)
++        change t.clock + rx.length = fuel at hclk
++        subst r
++        dsimp only [arg] at ev
++        simp only [ite_true, ev, BEq.rfl, hm]
++        obtain ⟨rest, he, hle, hge⟩ := ih t.clock
++          (publishPacket s rx rs tx ts (copyMem (l.rx rx.slot) (l.tx tx) 0 rx.length s.memory))
++          (enoughFuel _ _ _ _ _ _ hf hclk valid.1 valid.2)
++        exact ⟨rest, he, by omega, by rw [Nat.succ_mul]; omega⟩
++      · exact ⟨fuel, rfl, Nat.le_refl _, by omega⟩
++
++/-- Per-ID conservation for the clocked evaluator, including stopped batches. -/
++theorem batch_execution_conserves (l : Layout) (b fuel : Nat) (s : Shard) (hf : b*4096 ≤ fuel) :
++    ∃ stop t left k, runBatch l b fuel s = some (stop,t,left) ∧ k ≤ b ∧
++      fuel ≤ left+b*4096 ∧ t.rxActive = s.rxActive.drop k ∧
++      t.observed = s.observed + UInt64.ofNat k ∧ ∀ id, owners t id = owners s id := by
++  obtain ⟨left, ev, _, cost⟩ := batch_exec_refines l b fuel s hf
++  obtain ⟨k, hk, rx, _, _, count, allIds⟩ := bounded_ring_conservation l b s
++  exact ⟨_, _, left, k, ev, hk, cost, rx, count, allIds⟩
++
++/-- Between wakes the driver may fill a free RX buffer or drain an active TX.
++Each action moves the very descriptor it held; finite traces may mix them
++with arbitrary bounded wakes. -/
++inductive Reach (l : Layout) (start : Shard) : Shard → Prop
++  | boot : Reach l start start
++  | wake {s} : Reach l start s → (b : Nat) → Reach l start (stepBoundedBatch l b s).2
++  | receive {s id rest} : Reach l start s → s.rxFree = id :: rest → (n : Nat) →
++      (m : ByteMemory.Memory) → Reach l start
++        {s with rxFree := rest, rxActive := s.rxActive ++ [⟨id,n⟩], memory := m}
++  | drain {s packet rest} : Reach l start s → s.txActive = packet :: rest →
++      Reach l start {s with txActive := rest, txFree := s.txFree ++ [packet.slot]}
++
++theorem wake_trace_ownership {l start s} (trace : Reach l start s) (id : UInt16) :
++    owners s id = owners start id := by
++  induction trace with
++  | boot => rfl
++  | @wake s _ b ih =>
++    obtain ⟨_, _, _, _, _, _, ids⟩ := bounded_ring_conservation l b s
++    exact (ids id).trans ih
++  | receive _ head _ _ ih =>
++    rw [← ih]
++    simp [owners, head, List.count_cons, List.count_append] <;> omega
++  | drain _ head ih =>
++    rw [← ih]
++    simp [owners, head, List.count_cons, List.count_append] <;> omega
++
++#tooth echo_refinesClkTight by mutation copyByte := .skip
++
++
++end Obend.Lower.Pancake.DragonStyleShard
+diff --git a/lean/Obend/Lower/Pancake/dn_echo.pnk b/lean/Obend/Lower/Pancake/dn_echo.pnk
+new file mode 100644
+index 00000000..b6426d41
+--- /dev/null
++++ b/lean/Obend/Lower/Pancake/dn_echo.pnk
+@@ -0,0 +1,26 @@
++export fun dn_echo(1 src, 1 dst, 1 len, 1 cap) {
++if (len < 0) {
++return 4294967295;
++} else {
++if (cap < 0) {
++return 4294967295;
++} else {
++if (4096 <+ cap) {
++return 4294967295;
++} else {
++if (cap <+ len) {
++return 4294967295;
++} else {
++{
++var 1 i = 0;
++while (i <+ len) {
++st8 (dst + i), (ld8 (src + i));
++i = (i + 1);
++}
++};
++return len;
++}
++}
++}
++}
++}
+diff --git a/lean/Obend/Lower/Pancake/dragonstyle_shard.c b/lean/Obend/Lower/Pancake/dragonstyle_shard.c
+new file mode 100644
+index 00000000..75ae4eb3
+--- /dev/null
++++ b/lean/Obend/Lower/Pancake/dragonstyle_shard.c
+@@ -0,0 +1,132 @@
++/* Serialized hosted fixture for the four sDDF ownership queues. Link to
++ * EmitPnk's dn_echo with CakeML --pancake --main_return=true. */
++#include <assert.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++
++enum { N = 4, TX_COUNT = 2, BATCH = 2, CAP = 4096 };
++struct packet { uint16_t slot, length; };
++struct ring { struct packet slots[N]; unsigned head, count; };
++struct shard {
++    struct ring rx_active, rx_free, tx_free, tx_active;
++    unsigned char rx[N][CAP], tx[TX_COUNT][CAP];
++    uint64_t observed;
++};
++enum stop { BUDGET, IDLE, BACKPRESSURE, INVALID };
++
++extern uint32_t dn_echo(uint64_t src, uint64_t dst, uint64_t len, uint64_t cap);
++extern void *cml_heap, *cml_stack, *cml_stackend;
++extern void cml_main(void);
++void cml_clear(void) {}
++/* The echo image never installs dynamic code. */
++void *cml_install(uint8_t *src, size_t len, uint8_t *dest) {
++    (void)src; (void)len; (void)dest;
++    abort();
++}
++void cml_err(int code) { (void)code; abort(); }
++
++static struct packet peek(const struct ring *q) {
++    assert(q->count > 0);
++    return q->slots[q->head];
++}
++static struct packet take(struct ring *q) {
++    struct packet p = peek(q);
++    q->head = (q->head + 1) % N;
++    --q->count;
++    return p;
++}
++static void put(struct ring *q, struct packet p) {
++    assert(q->count < N);
++    q->slots[(q->head + q->count) % N] = p;
++    ++q->count;
++}
++
++static enum stop step_bounded_batch(struct shard *s) {
++    for (unsigned k = 0; k < BATCH; ++k) {
++        if (!s->rx_active.count) return IDLE;
++        if (!s->tx_free.count) return BACKPRESSURE;
++        struct packet rx = peek(&s->rx_active);
++        struct packet tx = peek(&s->tx_free);
++        if (rx.slot >= N || tx.slot >= TX_COUNT || rx.length > CAP) return INVALID;
++        uint32_t n = dn_echo((uintptr_t)s->rx[rx.slot], (uintptr_t)s->tx[tx.slot], rx.length, CAP);
++        if (n != rx.length) return INVALID;
++        take(&s->rx_active);
++        take(&s->tx_free);
++        put(&s->tx_active, (struct packet){tx.slot, rx.length});
++        put(&s->rx_free, (struct packet){rx.slot, 0});
++        ++s->observed;
++    }
++    return BUDGET;
++}
++
++static unsigned count_id(const struct ring *q, unsigned id) {
++    unsigned count = 0;
++    for (unsigned i = 0; i < q->count; ++i)
++        count += q->slots[(q->head + i) % N].slot == id;
++    return count;
++}
++
++static void check_ownership(const struct shard *s) {
++    for (unsigned id = 0; id < N; ++id)
++        assert(count_id(&s->rx_active,id) + count_id(&s->rx_free,id) == 1);
++    for (unsigned id = 0; id < TX_COUNT; ++id)
++        assert(count_id(&s->tx_active,id) + count_id(&s->tx_free,id) == 1);
++}
++
++/* Linked allocation traps cover the fixture and the generated assembly. */
++static bool booted;
++extern void *__real_malloc(size_t), *__real_calloc(size_t, size_t), *__real_realloc(void *, size_t);
++void *__wrap_malloc(size_t n) { if (booted) abort(); return __real_malloc(n); }
++void *__wrap_calloc(size_t n, size_t k) { if (booted) abort(); return __real_calloc(n,k); }
++void *__wrap_realloc(void *p, size_t n) { if (booted) abort(); return __real_realloc(p,n); }
++
++int main(void) {
++    static uint64_t runtime[2 * 1024 * 1024];
++    static struct shard s;
++    cml_heap = runtime;
++    cml_stack = runtime + 1024 * 1024;
++    cml_stackend = runtime + 2 * 1024 * 1024;
++    cml_main();
++    for (unsigned i = 0; i < N; ++i) put(&s.rx_free,(struct packet){i,0});
++    for (unsigned i = 0; i < TX_COUNT; ++i) put(&s.tx_free,(struct packet){i,0});
++    booted = true;
++    assert(step_bounded_batch(&s) == IDLE);
++    for (unsigned turn = 0; turn < 10; ++turn) {
++        const uint16_t lengths[N] = {0, 17, CAP, 9};
++        for (unsigned i = 0; i < N; ++i) {
++            struct packet rx = take(&s.rx_free);
++            rx.length = lengths[i];
++            for (unsigned j = 0; j < rx.length; ++j)
++                s.rx[rx.slot][j] = (unsigned char)(turn + 41*i + 7*j);
++            put(&s.rx_active,rx);
++        }
++        for (unsigned pair = 0; pair < N; pair += BATCH) {
++            assert(step_bounded_batch(&s) == BUDGET);
++            assert(s.observed == N*turn + pair + BATCH);
++            check_ownership(&s);
++            assert(step_bounded_batch(&s) == (s.rx_active.count ? BACKPRESSURE : IDLE));
++            assert(s.observed == N*turn + pair + BATCH);
++            for (unsigned i = pair; i < pair+BATCH; ++i) {
++                struct packet tx = take(&s.tx_active);
++                assert(tx.length == lengths[i]);
++                for (unsigned j = 0; j < tx.length; ++j)
++                    assert(s.tx[tx.slot][j] == (unsigned char)(turn + 41*i + 7*j));
++                put(&s.tx_free,tx);
++            }
++            check_ownership(&s);
++        }
++    }
++    struct packet bad = take(&s.rx_free);
++    bad.length = CAP + 1;
++    put(&s.rx_active,bad);
++    assert(step_bounded_batch(&s) == INVALID && peek(&s.rx_active).slot == bad.slot);
++    check_ownership(&s);
++    const uint64_t tag = UINT64_C(1) << 63;
++    assert(dn_echo(0,0,tag,0) == UINT32_MAX);
++    assert(dn_echo(0,0,0,tag) == UINT32_MAX);
++    assert(dn_echo(0,0,0,CAP+1) == UINT32_MAX);
++    assert(dn_echo(0,0,2,1) == UINT32_MAX);
++    return 0;
++}
+diff --git a/lean/Obend/Vault/FsDurability.lean b/lean/Obend/Vault/FsDurability.lean
+new file mode 100644
+index 00000000..33f0feac
+--- /dev/null
++++ b/lean/Obend/Vault/FsDurability.lean
+@@ -0,0 +1,351 @@
++module
++public import Obend.Vault.Log
++import all Obend.Vault.Log
++import Obend.Tactic.Tooth
++
++public section
++namespace Obend.Vault.FsDurability
++
++/-! Specialization of the DN.News.FsModel crash rules to a locked Vault replace.
++A fresh generation cannot alias a selected one. Old and new selector inodes are
++distinguished even while both names of the rename may be in flight. -/
++
++abbrev Bytes := List UInt8
++
++structure Data where
++  seen : Bytes
++  kept : Bytes
++  high : Nat
++  trusted : Bool
++
++def Data.stable (xs : Bytes) : Data := ⟨xs, xs, xs.length, true⟩
++def Data.append (d : Data) (xs : Bytes) : Data :=
++  { d with seen := d.seen ++ xs, high := max d.high (d.seen.length + xs.length) }
++def Data.sync (d : Data) : Data := if d.trusted then .stable d.seen else d
++def Data.untrust (d : Data) : Data := { d with trusted := false }
++def Data.Leaves (d : Data) (xs : Bytes) := d.kept <+: xs ∧ xs.length ≤ d.high
++
++private theorem stable_exact {xs ys : Bytes} (h : (Data.stable xs).Leaves ys) : ys = xs := by
++  obtain ⟨hp, hl⟩ := h
++  exact (hp.eq_of_length (Nat.le_antisymm hp.length_le hl)).symm
++
++/-- A pending append can tear or acquire junk, even of the right length.
++A successful barrier fixes the entire byte string on disk. -/
++theorem repaired_append_crash_prefix (acked pending cut : Bytes) :
++    (((Data.stable acked).append pending).Leaves cut →
++      ∃ tail, cut = acked ++ tail ∧ tail.length ≤ pending.length) ∧
++    (((Data.stable acked).append pending).sync.Leaves cut → cut = acked ++ pending) := by
++  constructor
++  · rintro ⟨⟨tail, rfl⟩, hl⟩
++    exact ⟨tail, rfl, by simpa [Data.append, Data.stable] using hl⟩
++  · exact stable_exact
++
++/-- Failure is sticky for this writer until recovery establishes trust. -/
++def finishAppend (d : Data) (bytes : Bytes) (barrierOK : Bool) : Data × Option Nat :=
++  let w := d.append bytes
++  if barrierOK && w.trusted then (w.sync, some w.seen.length) else (w.untrust, none)
++
++theorem failed_sync_refuses_retry (d : Data) (a b : Bytes) (ok : Bool) :
++    (finishAppend d a false).2 = none ∧
++    (finishAppend (finishAppend d a false).1 b ok).2 = none := by
++  cases ok <;> exact ⟨rfl, rfl⟩
++
++/-- History of a directory entry since its parent directory's last barrier. -/
++structure Name where
++  settled : Bool
++  held : List Bool := []
++
++def Name.bind (n : Name) (b : Bool) : Name := { n with held := b :: n.held }
++def Name.sync (n : Name) : Name := ⟨n.held.headD n.settled, []⟩
++def Name.Leaves (n : Name) (b : Bool) := b = n.settled ∨ b ∈ n.held
++
++/-- Rollover clears an old orphan before appending at offset zero. A truncate
++changes the visible length immediately, but does not lower the crash high-water
++mark until a successful same-inode barrier. -/
++def Data.clear (d : Data) : Data := { d with seen := [], kept := [] }
++
++structure Boundary where
++  active : Name -- false selects the full predecessor, true includes the next block
++  nextName : Name
++  nextData : Data
++
++structure BoundaryCut where
++  active : Bool
++  nextPresent : Bool
++  nextBytes : Bytes
++
++def Boundary.Crash (s : Boundary) (c : BoundaryCut) : Prop :=
++  s.active.Leaves c.active ∧ s.nextName.Leaves c.nextPresent ∧ s.nextData.Leaves c.nextBytes
++
++def BoundaryCut.readAll (c : BoundaryCut) (fullPrefix : Bytes) : Bytes :=
++  if c.active && c.nextPresent then fullPrefix ++ c.nextBytes else fullPrefix
++
++def rollover (old : Data) (wasPresent repair : Bool) : Boundary :=
++  let name := (Name.mk wasPresent []).bind true
++  let data := old.clear
++  ⟨(Name.mk false []).bind true, if repair then name.sync else name,
++    if repair then data.sync else data⟩
++
++theorem unrepaired_rollover_resurrects_orphan (full : Bytes) :
++    let c : BoundaryCut := ⟨true, true, [99]⟩
++    (rollover (.stable [99]) true false).Crash c ∧ c.readAll full = full ++ [99] := by
++  exact ⟨⟨Or.inr (by decide), Or.inl rfl, ⟨⟨[99], rfl⟩, by decide⟩⟩, rfl⟩
++
++theorem repaired_rollover_crash_prefix (full : Bytes) (old : Data) (ht : old.trusted = true)
++    (present : Bool) (c : BoundaryCut) (h : (rollover old present true).Crash c) :
++    c.readAll full = full := by
++  have hd := h.2.2
++  have e : c.nextBytes = [] := stable_exact (by simpa [rollover, Data.clear, Data.sync, ht] using hd)
++  simp [BoundaryCut.readAll, e]
++
++/-- Once the empty next block and the selector's name are settled, a completed
++block write retains all preceding blocks as well as its acknowledged payload. -/
++def writeBoundary (old : Data) (present : Bool) (bytes : Bytes) (ack : Bool) : Boundary :=
++  let s := rollover old present true
++  let d := s.nextData.append bytes
++  { s with active := s.active.sync, nextData := if ack then d.sync else d }
++
++theorem boundary_write_crash (full bs : Bytes) (old : Data) (ht : old.trusted = true)
++    (present ack : Bool) (c : BoundaryCut) (h : (writeBoundary old present bs ack).Crash c) :
++    (∃ tail, c.readAll full = full ++ tail ∧ tail.length ≤ bs.length) ∧
++    (ack = true → c.readAll full = full ++ bs) := by
++  obtain ⟨ha, hn, hd⟩ := h
++  have sel : c.active = true := by
++    simpa [writeBoundary, rollover, Name.sync, Name.bind, Name.Leaves] using ha
++  have target : c.nextPresent = true := by
++    simpa [writeBoundary, rollover, Name.sync, Name.bind, Name.Leaves] using hn
++  have readback : c.readAll full = full ++ c.nextBytes := by simp [BoundaryCut.readAll, sel, target]
++  cases ack
++  · have bound := hd.2
++    exact ⟨⟨c.nextBytes, readback, by simpa [writeBoundary, rollover, Data.append,
++      Data.clear, Data.sync, Data.stable, ht] using bound⟩, by intro h; contradiction⟩
++  · have same : c.nextBytes = bs := stable_exact (by
++      simpa [writeBoundary, rollover, Data.clear, Data.append, Data.sync, Data.stable, ht] using hd)
++    exact ⟨⟨bs, by simpa [same] using readback, Nat.le_refl _⟩, fun _ => by simpa [same] using readback⟩
++
++structure Block where
++  name : Name
++  data : Data
++
++def Block.write (xs : Bytes) : Block := ⟨(Name.mk false []).bind true, (Data.stable []).append xs⟩
++def Block.syncFile (b : Block) : Block := { b with data := b.data.sync }
++def Block.syncName (b : Block) : Block := { b with name := b.name.sync }
++
++structure Gen where
++  name : Name
++  blocks : List Block
++
++def Gen.build (xs : List Bytes) : Gen :=
++  ⟨(Name.mk false []).bind true, xs.map Block.write⟩
++def Gen.syncFiles (g : Gen) : Gen := { g with blocks := g.blocks.map Block.syncFile }
++def Gen.syncDir (g : Gen) : Gen := { g with blocks := g.blocks.map Block.syncName }
++def Gen.syncParent (g : Gen) : Gen := { g with name := g.name.sync }
++def Gen.prune (g : Gen) : Gen := { g with name := g.name.bind false }
++
++private def complete (xs : List Bytes) := (Gen.build xs).syncFiles.syncDir.syncParent
++
++structure ColdBlock where
++  present : Bool
++  bytes : Bytes
++
++inductive BlockCuts : List Block → List ColdBlock → Prop
++  | nil : BlockCuts [] []
++  | cons {b : Block} {c : ColdBlock} {bs cs} : b.name.Leaves c.present → b.data.Leaves c.bytes →
++      BlockCuts bs cs → BlockCuts (b :: bs) (c :: cs)
++
++structure ColdGen where
++  present : Bool
++  blocks : List ColdBlock
++
++def Gen.Crash (g : Gen) (c : ColdGen) := g.name.Leaves c.present ∧ BlockCuts g.blocks c.blocks
++
++private def readBlocks : List ColdBlock → Option Bytes
++  | [] => some []
++  | b :: bs => if b.present then (readBlocks bs).map (b.bytes ++ ·) else none
++
++/-- Missing active zero is treated as empty in SegmentLog.sizeOf. A missing
++generation with an interior block is unreadable. -/
++def ColdGen.readAll (g : ColdGen) : Option Bytes :=
++  if g.present then
++    match g.blocks with
++    | [b] => some (if b.present then b.bytes else [])
++    | bs => readBlocks bs
++  else if g.blocks.length ≤ 1 then some [] else none
++
++private theorem exact_blocks (xs : List Bytes) (cs : List ColdBlock)
++    (h : BlockCuts (complete xs).blocks cs) :
++    cs = xs.map (fun b => ⟨true, b⟩) := by
++  induction xs generalizing cs with
++  | nil => cases h; rfl
++  | cons b bs ih =>
++    cases h with
++    | cons hn hd hs =>
++      rename_i c cs
++      have hp : c.present = true := by simpa [complete, Gen.build, Gen.syncFiles, Gen.syncDir,
++        Block.write, Block.syncName, Block.syncFile, Name.bind, Name.sync, Name.Leaves] using hn
++      have hb := stable_exact (xs := b) hd
++      have ht := ih cs hs
++      cases c
++      simp_all
++
++private theorem read_present (xs : List Bytes) :
++    readBlocks (xs.map fun b => ⟨true, b⟩) = some xs.flatten := by
++  induction xs <;> simp [readBlocks, *]
++
++private theorem complete_reads {xs : List Bytes} {c : ColdGen} (h : (complete xs).Crash c) :
++    c.readAll = some xs.flatten := by
++  have hp : c.present = true := by simpa [complete, Gen.syncParent, Gen.syncDir, Gen.syncFiles,
++    Gen.build, Name.bind, Name.sync, Name.Leaves] using h.1
++  have hb := exact_blocks _ _ h.2
++  simp only [ColdGen.readAll, hp, ite_true, hb]
++  cases xs with
++  | nil => rfl
++  | cons x xs => cases xs with
++    | nil => simp
++    | cons y ys => exact read_present (x :: y :: ys)
++
++structure Fs where
++  selector : Name -- false = previously selected inode, true = renamed temp inode
++  tmpData : Data
++  old : Gen
++  fresh : Gen
++
++structure Cold where
++  inode : Bool
++  indexBytes : Bytes -- data of the temp inode, including after rename
++  old : ColdGen
++  fresh : ColdGen
++
++structure Crash (s : Fs) (c : Cold) : Prop where
++  selector : s.selector.Leaves c.inode
++  tmpData : s.tmpData.Leaves c.indexBytes
++  old : s.old.Crash c.old
++  fresh : s.fresh.Crash c.fresh
++
++/-- Project valid checksummed selectors to a tag for the selected generation. -/
++def Cold.readAll (c : Cold) : Option Bytes :=
++  if c.inode then
++    if c.indexBytes == [1] then c.fresh.readAll else none
++  else c.old.readAll
++
++def stage (old : List Bytes) (g : Gen) : Fs :=
++  ⟨⟨false, []⟩, (Data.stable []).append [1], complete old, g⟩
++private def syncTmp (s : Fs) := { s with tmpData := s.tmpData.sync }
++private def rename (s : Fs) := { s with selector := s.selector.bind true }
++private def syncParent (s : Fs) := { s with selector := s.selector.sync }
++private def retire (s : Fs) := { s with old := s.old.prune }
++
++def unbarriered := retire (rename (stage [[7]] (Gen.build [[9]])))
++def lost : Cold := ⟨false, [1], ⟨false, [⟨true,[7]⟩]⟩, ⟨true,[⟨true,[9]⟩]⟩⟩
++def dangling : Cold := ⟨true, [1], ⟨true, [⟨true,[7]⟩]⟩, ⟨false,[⟨false,[]⟩]⟩⟩
++
++theorem unrepaired_replace_can_lose_committed : Crash unbarriered lost ∧ lost.readAll = some [] := by
++  refine ⟨⟨Or.inl rfl, ⟨⟨[1], rfl⟩, by decide⟩, ?_, ?_⟩, rfl⟩
++  · exact ⟨Or.inr (by decide), .cons (Or.inl rfl) ⟨⟨[], rfl⟩, by decide⟩ .nil⟩
++  · exact ⟨Or.inr (by decide), .cons (Or.inr (by decide)) ⟨⟨[9], rfl⟩, by decide⟩ .nil⟩
++
++theorem unrepaired_publish_dangles : Crash unbarriered dangling ∧ dangling.readAll = some [] := by
++  refine ⟨⟨Or.inr (by decide), ⟨⟨[1], rfl⟩, by decide⟩, ?_, ?_⟩, rfl⟩
++  · exact ⟨Or.inl rfl, .cons (Or.inl rfl) ⟨⟨[], rfl⟩, by decide⟩ .nil⟩
++  · exact ⟨Or.inl rfl, .cons (Or.inl rfl) ⟨⟨[], rfl⟩, by decide⟩ .nil⟩
++
++/-- Covers every prefix before rename, including arbitrary partial work on
++the unselected hierarchy and temp file. -/
++theorem before_rename_safe (old : List Bytes) (g : Gen) (d : Data) (c : Cold)
++    (h : Crash { stage old g with tmpData := d } c) : c.readAll = some old.flatten := by
++  have ho : c.inode = false := by simpa [stage, Name.Leaves] using h.selector
++  simpa [Cold.readAll, ho] using (complete_reads (xs := old) h.old)
++
++inductive Phase | renamed | settled | pruned
++
++def replaceAt (old new : List Bytes) (p : Phase) : Fs :=
++  let swapped := rename (syncTmp (stage old (complete new)))
++  match p with
++  | .renamed => swapped
++  | .settled => syncParent swapped
++  | .pruned => retire (syncParent swapped)
++
++theorem repaired_replace_crash_safe (old new : List Bytes) (p : Phase) (c : Cold)
++    (h : Crash (replaceAt old new p) c) :
++    (c.readAll = some old.flatten ∨ c.readAll = some new.flatten) ∧
++    (p ≠ .renamed → c.readAll = some new.flatten) := by
++  cases p <;> have ht : c.indexBytes = [1] := stable_exact h.tmpData <;>
++    have hn := complete_reads (xs := new) h.fresh
++  · cases hi : c.inode <;> simp [Cold.readAll, hi, ht, hn, complete_reads h.old]
++  all_goals
++    have hi : c.inode = true := by simpa [replaceAt, retire, syncParent, rename, syncTmp,
++      stage, Name.Leaves, Name.sync, Name.bind] using h.selector
++    simp [Cold.readAll, hi, ht, hn]
++
++/-- removeDirAll may cut through any subset of the old blocks before the
++old directory itself disappears. After the selector barrier even an arbitrary
++old subtree has no influence on recovery. -/
++theorem pruning_crash_safe (old new : List Bytes) (partialOld : Gen) (c : Cold)
++    (h : Crash { replaceAt old new .settled with old := partialOld } c) :
++    c.readAll = some new.flatten := by
++  have hi : c.inode = true := by
++    simpa [replaceAt, syncParent, rename, syncTmp, stage, Name.Leaves, Name.sync, Name.bind] using h.selector
++  have hs : c.indexBytes = [1] := stable_exact h.tmpData
++  simp [Cold.readAll, hi, hs, complete_reads (xs := new) h.fresh]
++
++private def presentBlocks (xs : List Bytes) : List ColdBlock := xs.map fun x => ⟨true,x⟩
++
++def Cold.selected (c : Cold) : Option ColdGen :=
++  if c.inode then if c.indexBytes == [1] then some c.fresh else none else some c.old
++
++def physicalImage (b : Bytes) : ColdGen :=
++  ⟨true, presentBlocks (SegmentLog.split SegmentLog.capacity (by decide) b)⟩
++
++private theorem complete_image {xs : List Bytes} {c : ColdGen} (h : (complete xs).Crash c) :
++    c = ⟨true, presentBlocks xs⟩ := by
++  have hp : c.present = true := by simpa [complete, Gen.syncParent, Gen.syncDir, Gen.syncFiles,
++    Gen.build, Name.bind, Name.sync, Name.Leaves] using h.1
++  have hb := exact_blocks xs c.blocks h.2
++  cases c
++  simp_all [presentBlocks]
++
++/-- Use the deployed module's split and capacity. The selected directory and
++every one of its block entries and byte strings agree, even for a reader
++which independently checks physical widths and selector bounds. -/
++theorem segmented_replace_selected_image (old new : Bytes) (p : Phase) (c : Cold)
++    (h : Crash (replaceAt (SegmentLog.split SegmentLog.capacity (by decide) old)
++      (SegmentLog.split SegmentLog.capacity (by decide) new) p) c) :
++    (c.selected = some (physicalImage old) ∨ c.selected = some (physicalImage new)) ∧
++    (p ≠ .renamed → c.selected = some (physicalImage new)) := by
++  cases p <;> have hs : c.indexBytes = [1] := stable_exact h.tmpData <;>
++    have hn : c.fresh = physicalImage new := complete_image h.fresh
++  · have ho : c.old = physicalImage old := complete_image h.old
++    cases hi : c.inode <;> simp [Cold.selected, hi, hs, hn, ho]
++  all_goals
++    have hi : c.inode = true := by simpa [replaceAt, retire, syncParent, rename, syncTmp,
++      stage, Name.Leaves, Name.sync, Name.bind] using h.selector
++    simp [Cold.selected, hi, hs, hn]
++
++private theorem complete_cut (xs : List Bytes) :
++    BlockCuts (complete xs).blocks (presentBlocks xs) := by
++  induction xs with
++  | nil => exact .nil
++  | cons b _ ih => exact .cons (Or.inl rfl) ⟨⟨[], by simp [Block.write,
++      Block.syncFile, Block.syncName, Data.sync, Data.stable, Data.append]⟩, Nat.le_refl _⟩ ih
++
++theorem physicalImage_readAll (b : Bytes) : (physicalImage b).readAll = some b := by
++  let bs := SegmentLog.split SegmentLog.capacity (by decide) b
++  have image := complete_reads (xs := bs) (c := physicalImage b)
++  have cut : (complete bs).Crash (physicalImage b) := ⟨Or.inl rfl, complete_cut bs⟩
++  simpa [bs, SegmentLog.split_join] using image cut
++
++theorem repaired_replace_inhabited (old new : List Bytes) (p : Phase) :
++    ∃ c, Crash (replaceAt old new p) c ∧ c.readAll = some new.flatten := by
++  let c : Cold := ⟨true, [1], ⟨true, presentBlocks old⟩, ⟨true, presentBlocks new⟩⟩
++  have fresh : (complete new).Crash c.fresh := ⟨Or.inl rfl, complete_cut new⟩
++  refine ⟨c, ?_, ?_⟩
++  · cases p
++    · exact ⟨Or.inr (List.mem_cons_self ..), ⟨⟨[], rfl⟩, Nat.le_refl _⟩, ⟨Or.inl rfl, complete_cut old⟩, fresh⟩
++    all_goals exact ⟨Or.inl rfl, ⟨⟨[], rfl⟩, Nat.le_refl _⟩, ⟨Or.inl rfl, complete_cut old⟩, fresh⟩
++  · exact complete_reads fresh
++
++#tooth repaired_rollover_crash_prefix by mutation Data.clear := fun d => d
++#tooth repaired_replace_crash_safe by mutation syncParent := fun s => s
++#tooth repaired_append_crash_prefix by mutation Data.sync := fun d => d
++
++end Obend.Vault.FsDurability
+diff --git a/lean/c/lakefile.lean b/lean/c/lakefile.lean
+new file mode 100644
+index 00000000..43936c57
+--- /dev/null
++++ b/lean/c/lakefile.lean
+@@ -0,0 +1,11 @@
++import Lake
++open Lake DSL System
++
++package vaultsync
++
++input_file vaultSyncSource where
++  path := "vault_sync.c"
++
++target vaultSyncO pkg : FilePath := do
++  buildO (pkg.buildDir / "vault_sync.o") (← vaultSyncSource.fetch)
++    #["-I", (← getLeanIncludeDir).toString] #["-fPIC"]
+diff --git a/lean/c/vault_sync.c b/lean/c/vault_sync.c
+new file mode 100644
+index 00000000..a72f4a77
+--- /dev/null
++++ b/lean/c/vault_sync.c
+@@ -0,0 +1,46 @@
++#define _GNU_SOURCE
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <unistd.h>
++#include <lean/lean.h>
++
++static lean_obj_res io_error(int err) {
++    return lean_io_result_mk_error(lean_decode_io_error(err, NULL));
++}
++
++static lean_obj_res sync_fd(int fd) {
++    int rc;
++    do {
++        rc = fsync(fd);
++    } while (rc < 0 && errno == EINTR);
++    return rc < 0 ? io_error(errno) : lean_io_result_mk_ok(lean_box(0));
++}
++
++/* Lean 4.35 IO.FS.Handle external data is the FILE* used by
++   lean_io_prim_handle_flush. Borrow it for this call only. */
++LEAN_EXPORT lean_obj_res obend_vault_fsync_file(b_lean_obj_arg h) {
++    FILE *fp = lean_get_external_data(h);
++    if (fflush(fp) != 0) return io_error(errno);
++    int fd = fileno(fp);
++    return fd < 0 ? io_error(errno) : sync_fd(fd);
++}
++
++/* Open before the namespace mutation to observe its writeback errors. */
++LEAN_EXPORT lean_obj_res obend_vault_open_dir(b_lean_obj_arg path) {
++    int fd;
++    do {
++        fd = open(lean_string_cstr(path), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++    } while (fd < 0 && errno == EINTR);
++    if (fd < 0) return io_error(errno);
++    return lean_io_result_mk_ok(lean_box_uint32((uint32_t)fd));
++}
++
++LEAN_EXPORT lean_obj_res obend_vault_fsync_dir(uint32_t fd) {
++    return sync_fd((int)fd);
++}
++
++LEAN_EXPORT lean_obj_res obend_vault_close_dir(uint32_t fd) {
++    if (close((int)fd) != 0) return io_error(errno);
++    return lean_io_result_mk_ok(lean_box(0));
++}
+diff --git a/lean/tests/metasystem/DragonStyleShardTest.lean b/lean/tests/metasystem/DragonStyleShardTest.lean
+new file mode 100644
+index 00000000..872ca117
+--- /dev/null
++++ b/lean/tests/metasystem/DragonStyleShardTest.lean
+@@ -0,0 +1,16 @@
++module
++import all Obend.Lower.Pancake.DragonStyleShard
++import Obend.Tactic.Tooth
++
++public section
++
++open Obend.Lower.Pancake.DragonStyleShard
++
++/-- Emit the exact scalar body used in the clock theorem for the native fixture. -/
++def main (args : List String) : IO Unit := do
++  let [path] := args | throw (IO.userError "expected an output .pnk path")
++  let some src := echoSource | throw (IO.userError "unprintable echo kernel")
++  IO.FS.writeFile path src
++
++#tooth bounded_ring_conservation by mutation publishPacket :=
++  fun s _ rs _ ts m => {s with rxActive := rs, txFree := ts, memory := m}
+diff --git a/lean/tests/vault/PowerCutBarriers.py b/lean/tests/vault/PowerCutBarriers.py
+new file mode 100644
+index 00000000..e764e679
+--- /dev/null
++++ b/lean/tests/vault/PowerCutBarriers.py
+@@ -0,0 +1,71 @@
++"""Inject Linux fsync EIO in the native Segments fixture, then reopen in a fresh process.
++Run under the build cap from lean/, with a fresh directory inside the build tree.
++"""
++import os
++from pathlib import Path
++import subprocess
++import sys
++
++work = Path(sys.argv[1]).resolve()
++work.mkdir()
++source = work / "inject.c"
++source.write_text(r"""
++#define _GNU_SOURCE
++#include <dlfcn.h>
++#include <errno.h>
++#include <linux/limits.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++int fsync(int fd) {
++    static int selector_synced;
++    int (*real_sync)(int) = dlsym(RTLD_NEXT, "fsync");
++    char link[64], path[PATH_MAX];
++    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
++    ssize_t n = readlink(link, path, sizeof path - 1);
++    if (n < 0) return -1;
++    path[n] = 0;
++    const char *leaf = strrchr(path, '/');
++    const char *mode = getenv("FAIL_BARRIER");
++    int temp = leaf && strcmp(leaf, "/log.index-new") == 0;
++    if (mode && ((strcmp(mode, "temp") == 0 && temp) ||
++        (strcmp(mode, "block") == 0 && leaf && strcmp(leaf, "/0") == 0) ||
++        (strcmp(mode, "parent") == 0 && selector_synced && leaf && strcmp(leaf, "/.obend") == 0))) {
++        fprintf(stderr, "injected EIO on %s\n", path);
++        errno = EIO;
++        return -1;
++    }
++    int rc = real_sync(fd);
++    if (temp && rc == 0) selector_synced = 1;
++    return rc;
++}
++""")
++so = work / "inject.so"
++env = dict(os.environ, TMPDIR=str(work))
++subprocess.run(["cc", "-shared", "-fPIC", "-Wall", "-Werror", str(source), "-ldl", "-o", str(so)],
++               check=True, env=env)
++exe = Path(".lake/build/bin/vault-segments").resolve()
++for mode in ("block", "temp", "parent"):
++    vault = work / mode
++    vault.mkdir()
++    def call(op, *args, fault=False):
++        settings = dict(env, LD_PRELOAD=str(so), FAIL_BARRIER=mode) if fault else env
++        return subprocess.run([exe, op, vault, *args], text=True, capture_output=True, env=settings)
++    seed = call("replace", "old")
++    assert seed.returncode == 0 and seed.stdout.strip() == "ack", seed
++    gens = vault / ".obend" / "log-segments"
++    old, = gens.iterdir()
++    if mode == "temp":
++        # A cut can leave both names of the old rename holding the selected inode.
++        os.link(vault / ".obend/log", vault / ".obend/log.index-new")
++    failed = call("append" if mode == "block" else "replace", "new", fault=True)
++    assert failed.returncode != 0 and "injected EIO" in failed.stderr and "ack" not in failed.stdout, failed
++    assert old.exists(), "retired old generation before selector parent sync"
++    read = call("read")
++    expected = {"block": "oldnew", "temp": "old", "parent": "new"}[mode]
++    assert read.returncode == 0 and read.stdout.strip() == expected, read
++    retry = call("append", "retry")
++    assert retry.returncode != 0 and "storage recovery required" in retry.stderr, retry
++    print(f"{mode}: no receipt, old generation retained, warm read={expected}, fresh writer refused")

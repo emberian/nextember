@@ -1,0 +1,6 @@
+Read-only architectural & proof-spine audit of `/Users/ember/dev/obend` starting from the bottom up:
+Inspect `lean/Obend/Metatheory/*`, `lean/Obend/Category/*`, `lean/Obend/Core/*` (`Term`, `Ty`, `Machine`, `HeapImage`, `GradedCoreWeld`), `lean/Obend/Intention.lean`, `lean/Obend/Slot/*`, `lean/Obend/Reasons/*`, `lean/Obend/Judge/*` (`Class`, `Genealogy`, `SvenvsCorrigibility`), `lean/Obend/Equiv/*`, and `lean/Obend/Leaf/*`.
+Do NOT care about syntactic `import` reachability or `#tooth` rituals. Instead audit **SEMANTIC CARRIER UNITY & REUSABLE REASONING CHAINS**:
+1. Where do these foundational layers state genuinely composable theorems about the **exact same objects** (`Core.Term`, `Core.Machine.State`, `Slot`, `Intention`, `Habitat`), vs. where did different waves invent parallel/toy mirror structs (`MyTerm`, `MiniState`, `ToyWorld`) that break end-to-end composition?
+2. How should we refactor/weld the bottom-up spine (`Metatheory -> Core -> Slot/Intention -> Reasons/Judge -> Leaf/Lower`) so theorems compose transitively without adapter glue or vacuous hypotheses, forming a rock-solid semantic foundation for self-hosting, proof repair, and autopoietic evolution?
+3. Propose a concrete, staged bottom-up Codex workplan with exact `file:line` targets.

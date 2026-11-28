@@ -1,0 +1,58 @@
+{
+  "status": "PASS",
+  "files_checked": [
+    "README.md",
+    "STEERING-MOVES-SYNTHESIS.md",
+    "steers-sig.md",
+    "steers-sig.jsonl",
+    "steers-workshop.md",
+    "steers-workshop.jsonl"
+  ],
+  "missing_files": [],
+  "total_steers": 500,
+  "by_corpus_file": {
+    "steers-sig.jsonl": 92,
+    "steers-workshop.jsonl": 408
+  },
+  "by_project": {
+    "sig": 92,
+    "obend": 48,
+    "obebuilder": 10,
+    "qsag": 55,
+    "breadstuffs": 90,
+    "minidregg": 55,
+    "landd": 6,
+    "keygate": 8,
+    "cv": 24,
+    "xray": 45,
+    "fn": 50,
+    "svenvs": 17
+  },
+  "date_range": {
+    "earliest": "2026-05-15",
+    "latest": "2026-11-24"
+  },
+  "max_chars": 1611,
+  "prompts_over_1800_chars": 0,
+  "gates": {
+    "credential_leaks": 0,
+    "nda_hits": 0,
+    "medical_or_personal_hits": 0,
+    "third_party_or_david_hits": 0,
+    "paste_wrapper_hits": 0,
+    "aidev_catalogue_strong_hits": 0
+  },
+  "explicit_zero_assertions": {
+    "sk_ant_tokens": 0,
+    "oauth_access_or_refresh_tokens": 0,
+    "private_account_handles": 0
+  },
+  "findings_detail": {
+    "cred": [],
+    "nda": [],
+    "medical": [],
+    "thirdparty": [],
+    "paste_tags": [],
+    "aidev_strong": []
+  }
+}

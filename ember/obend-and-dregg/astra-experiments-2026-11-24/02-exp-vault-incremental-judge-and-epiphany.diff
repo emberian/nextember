@@ -1,0 +1,1110 @@
+diff --git a/lean/Obend.lean b/lean/Obend.lean
+index 8110e898..4ee772b6 100644
+--- a/lean/Obend.lean
++++ b/lean/Obend.lean
+@@ -114,6 +114,7 @@ public import Obend.FFI
+ public import Obend.Vault.Page
+ public import Obend.Vault.Law
+ public import Obend.Vault.Store
++public import Obend.Vault.IncrementalJudge
+ public import Obend.Vault.Json
+ public import Obend.Vault.Log
+ public import Obend.Vault.Replay
+diff --git a/lean/Obend/Census.lean b/lean/Obend/Census.lean
+index d1866dc5..82b7d084 100644
+--- a/lean/Obend/Census.lean
++++ b/lean/Obend/Census.lean
+@@ -695,6 +695,7 @@ import Obend.Vault.FormCheck
+ import Obend.Vault.FormCheckCache
+ import Obend.Vault.FrustumMembrane
+ import Obend.Vault.Hyperedge
++import Obend.Vault.IncrementalJudge
+ import Obend.Vault.Index
+ import Obend.Vault.IrreversibleOutbox
+ import Obend.Vault.Json
+diff --git a/lean/Obend/FFI/Bridge.lean b/lean/Obend/FFI/Bridge.lean
+index 5fa110a9..052433f5 100644
+--- a/lean/Obend/FFI/Bridge.lean
++++ b/lean/Obend/FFI/Bridge.lean
+@@ -72,7 +72,6 @@ structure SessionState where
+   committedRoots : Array ByteArray := #[]
+   committedTurns : List VaultTurn := []
+   doc : Graph := Graph.empty
+-  workbook : Obend.Doc.WorkbookEngine.Workbook := defaultSessionWorkbook
+   scratch : ByteArray := ByteArray.empty
+   lastError : Option String := none
+   deriving Inhabited
+@@ -1059,26 +1058,89 @@ def cellWeaveCertCore (s : SessionState) (certBytes : ByteArray) : SessionState
+           | none => "is not registered"
+         ({ s with lastError := some s!"Judge format {w.formatName}@{w.version} {why}" }, ByteArray.empty, -8)
+ 
+-/-- Incremental `.obnb` + reactive + transclusion workbook step over JSON wire bytes (`init`,
+-    `editCell`, `editSection`, `exportRedacted`). Fails closed on empty/non-JSON (`-3`) and
+-    DAG/schema violations (`-4`); never mutates `committedRoots`. -/
++open Obend.Doc.WorkbookEngine (Workbook)
++
++/-- Each version of this page contains a tagged, hex-encoded UTF-8 request. Hex keeps
++arbitrary user strings outside the Vault's markdown/link syntax. -/
++def workbookPageName := ".obend-ffi/workbook-v1"
++
++inductive WorkbookCommand where | step | scrub
++
++def WorkbookCommand.apply (cmd : WorkbookCommand) (wb : Workbook) (req : ByteArray) :=
++  match cmd with
++  | .step => stepWorkbookJsonBytes wb req
++  | .scrub => scrubWorkbookCellJsonBytes wb req
++
++private def WorkbookCommand.line (cmd : WorkbookCommand) (req : ByteArray) : String :=
++  (match cmd with | .step => "wb1-step " | .scrub => "wb1-scrub ") ++ Obend.Codec.Hex.byteArrayToHex req
++
++private def readWorkbookVersion (wb : Workbook) (g : Graph) : Except String Workbook := do
++  let [tag, hex] := (settled g).splitOn " " | throw "Invalid workbook page version"
++  let cmd ← match tag with
++    | "wb1-step" => pure WorkbookCommand.step
++    | "wb1-scrub" => pure WorkbookCommand.scrub
++    | _ => throw "Unknown workbook command version"
++  let some req := hexToByteArray hex | throw "Invalid workbook request encoding"
++  match cmd.apply wb req with
++  | .ok (next, _) => return next
++  | .error (_, reason) => throw reason
++
++def workbookFromWorld (w : Replay.World) : Except String Workbook :=
++  match w.store.page? workbookPageName with
++  | none => .ok defaultSessionWorkbook
++  | some p => p.history.foldlM readWorkbookVersion defaultSessionWorkbook
++
++private def workbookTurn (w : Replay.World) (line : String) : Except String Replay.Turn := do
++  if (w.store.page? workbookPageName).isSome then return .wrote workbookPageName line
++  let used := fun id => (w.store.pages ++ w.store.tombs).any (·.id == id)
++  let p : Page := ⟨workbookPageName, pageIdFor Replay.H used workbookPageName, [], none, [], none, none⟩
++  let ch := judgeAt Replay.H w.store.entries w.store p line
++  if let some why := ch.note then throw why
++  return .base { w with store := { w.store with pages := w.store.pages ++ [p.withChange ch], turn := w.store.turn + 1 } }
++
++private def workbookFailure (s : SessionState) (code : Int32) (err : String) : SessionState × ByteArray × Int32 :=
++  ({ s with lastError := some err }, ByteArray.empty, code)
++
++def commitWorkbook (s : SessionState) (cmd : WorkbookCommand) (req : ByteArray)
++    (expected : Workbook) (out : ByteArray) : SessionState × ByteArray × Int32 :=
++  match workbookTurn s.world (cmd.line req) with
++  | .error why => workbookFailure s (-4) why
++  | .ok turn =>
++    match Log.Session.admit Replay.logHash Replay.deployed s.replaySession (Replay.encodeTurn turn) with
++    | .error why => workbookFailure s (-4) why
++    | .ok next =>
++      if (workbookFromWorld next.world).toOption = some expected then
++        ({ s with replaySession := next, scratch := out, lastError := none }, out, 0)
++      else workbookFailure s (-4) "Committed page does not reconstruct the edited workbook"
++
++def WorkbookCommand.isReadOnly : WorkbookCommand → ByteArray → Bool
++  | .scrub, _ => false
++  | .step, req => (do
++      let src ← String.fromUTF8? req
++      let j ← (Json.parse src).toOption
++      (j.getObjValAs? String "op").toOption) == some "exportRedacted"
++
++def runWorkbook (s : SessionState) (cmd : WorkbookCommand) (req : ByteArray) :
++    SessionState × ByteArray × Int32 :=
++  if req.isEmpty then workbookFailure s (-3) (match cmd with
++    | .step => "Empty workbook step payload" | .scrub => "Empty workbook scrub payload") else
++  match workbookFromWorld s.world with
++  | .error why => workbookFailure s (-4) why
++  | .ok wb =>
++    match cmd.apply wb req with
++    | .error (code, why) => workbookFailure s code why
++    | .ok (next, out) =>
++      if cmd.isReadOnly req then ({ s with scratch := out, lastError := none }, out, 0)
++      else commitWorkbook s cmd req next out
++
++/-- Admit an edit into the Vault log. Redacted exports are reads. -/
+ @[export obend_workbook_step_json]
+-def workbookStepJsonCore (s : SessionState) (reqBytes : ByteArray) : SessionState × ByteArray × Int32 :=
+-  match stepWorkbookJsonBytes s.workbook reqBytes with
+-  | .ok (wb', outBytes) =>
+-    ({ s with workbook := wb', scratch := outBytes, lastError := none }, outBytes, 0)
+-  | .error (code, errMsg) =>
+-    ({ s with lastError := some errMsg }, ByteArray.empty, code)
+-
+-/-- Bidirectional Putnam/Foster projection lens scrub over JSON wire bytes (`{cellKey, fieldName, newValue}`).
+-    Refuses read-only proof badges (`-5`), unknown/ill-typed fields (`-4`), and malformed JSON (`-3`). -/
++def workbookStepJsonCore (s : SessionState) (req : ByteArray) : SessionState × ByteArray × Int32 :=
++  runWorkbook s .step req
++
+ @[export obend_workbook_scrub_cell_json]
+-def workbookScrubCellJsonCore (s : SessionState) (reqBytes : ByteArray) : SessionState × ByteArray × Int32 :=
+-  match scrubWorkbookCellJsonBytes s.workbook reqBytes with
+-  | .ok (wb', outBytes) =>
+-    ({ s with workbook := wb', scratch := outBytes, lastError := none }, outBytes, 0)
+-  | .error (code, errMsg) =>
+-    ({ s with lastError := some errMsg }, ByteArray.empty, code)
++def workbookScrubCellJsonCore (s : SessionState) (req : ByteArray) : SessionState × ByteArray × Int32 :=
++  runWorkbook s .scrub req
+ 
+ /-! ### Lean-Managed C-ABI Marshaling Helpers (`obend-ffi`)
+     Delegates all `lean_object*` allocation and refcounting to Lean's compiler. -/
+@@ -1389,20 +1451,94 @@ theorem admitFootprint_stale_pin_refused :
+ theorem workbookStepJsonCore_empty_refused (s : SessionState) :
+     (workbookStepJsonCore s ByteArray.empty).2.2 = -3 ∧
+     (workbookStepJsonCore s ByteArray.empty).2.1 = ByteArray.empty := by
+-  unfold workbookStepJsonCore; rw [stepWorkbookJsonBytes_empty_refused]; exact ⟨rfl, rfl⟩
++  exact ⟨rfl, rfl⟩
+ 
+ theorem workbookScrubCellJsonCore_empty_refused (s : SessionState) :
+     (workbookScrubCellJsonCore s ByteArray.empty).2.2 = -3 ∧
+-    (workbookScrubCellJsonCore s ByteArray.empty).2.1 = ByteArray.empty := by
+-  unfold workbookScrubCellJsonCore; rw [scrubWorkbookCellJsonBytes_empty_refused]; exact ⟨rfl, rfl⟩
+-
+-theorem workbookStepJsonCore_committedRoots_unchanged (s : SessionState) (reqBytes : ByteArray) :
+-    (workbookStepJsonCore s reqBytes).1.committedRoots = s.committedRoots := by
+-  unfold workbookStepJsonCore; split <;> rfl
++    (workbookScrubCellJsonCore s ByteArray.empty).2.1 = ByteArray.empty := ⟨rfl, rfl⟩
+ 
+-theorem workbookScrubCellJsonCore_committedRoots_unchanged (s : SessionState) (reqBytes : ByteArray) :
+-    (workbookScrubCellJsonCore s reqBytes).1.committedRoots = s.committedRoots := by
+-  unfold workbookScrubCellJsonCore; split <;> rfl
++theorem runWorkbook_preserves (s : SessionState) (cmd : WorkbookCommand) (req : ByteArray)
++    (h : Replay.Reachable s.replaySession) :
++    Replay.Reachable (runWorkbook s cmd req).1.replaySession ∧
++    (runWorkbook s cmd req).1.committedRoots = s.committedRoots := by
++  unfold runWorkbook
++  split
++  · exact ⟨h, rfl⟩
++  split
++  · exact ⟨h, rfl⟩
++  split
++  · exact ⟨h, rfl⟩
++  split
++  · exact ⟨h, rfl⟩
++  unfold commitWorkbook
++  split
++  · exact ⟨h, rfl⟩
++  split
++  · exact ⟨h, rfl⟩
++  rename_i next ha
++  split
++  · exact ⟨Log.Reachable.admit h ha, rfl⟩
++  · exact ⟨h, rfl⟩
++
++theorem workbookStepJsonCore_preserves_reachable (s : SessionState) (req : ByteArray)
++    (h : Replay.Reachable s.replaySession) :
++    Replay.Reachable (workbookStepJsonCore s req).1.replaySession :=
++  (runWorkbook_preserves s .step req h).1
++
++theorem workbookScrubCellJsonCore_preserves_reachable (s : SessionState) (req : ByteArray)
++    (h : Replay.Reachable s.replaySession) :
++    Replay.Reachable (workbookScrubCellJsonCore s req).1.replaySession :=
++  (runWorkbook_preserves s .scrub req h).1
++
++private theorem runWorkbook_roots (s : SessionState) (cmd : WorkbookCommand) (req : ByteArray) :
++    (runWorkbook s cmd req).1.committedRoots = s.committedRoots := by
++  unfold runWorkbook
++  repeat' first | rfl | split
++  unfold commitWorkbook
++  repeat' first | rfl | split
++
++theorem workbookStepJsonCore_committedRoots_unchanged (s : SessionState) (req : ByteArray) :
++    (workbookStepJsonCore s req).1.committedRoots = s.committedRoots := runWorkbook_roots s .step req
++
++theorem workbookScrubCellJsonCore_committedRoots_unchanged (s : SessionState) (req : ByteArray) :
++    (workbookScrubCellJsonCore s req).1.committedRoots = s.committedRoots := runWorkbook_roots s .scrub req
++
++/-- Every successful mutation reconstructs the exact engine result from the admitted log. -/
++theorem commitWorkbook_replays_edit (s : SessionState) (cmd : WorkbookCommand) (req : ByteArray)
++    (expected : Workbook) (out : ByteArray) (h : Replay.Reachable s.replaySession)
++    (ok : (commitWorkbook s cmd req expected out).2.2 = 0) :
++    (workbookFromWorld (Log.replay Replay.deployed Replay.genesis
++      (commitWorkbook s cmd req expected out).1.replaySession.log)).toOption = some expected := by
++  unfold commitWorkbook at ok ⊢
++  cases ht : workbookTurn s.world (cmd.line req) with
++  | error why => simp only [ht] at ok; exact absurd ok (by decide : (-4 : Int32) ≠ 0)
++  | ok turn =>
++    simp only [ht] at ok
++    cases ha : Log.Session.admit Replay.logHash Replay.deployed s.replaySession (Replay.encodeTurn turn) with
++    | error why => simp only [ha] at ok; exact absurd ok (by decide : (-4 : Int32) ≠ 0)
++    | ok next =>
++      simp only [ha] at ok ⊢
++      split at ok
++      · rename_i eqW
++        simp only [eqW, ↓reduceIte]
++        rw [← Replay.state_eq_replay_log (Log.Reachable.admit h ha)]
++        exact eqW
++      · exact absurd ok (by decide : (-4 : Int32) ≠ 0)
++
++/-- Connect both ABI entry points to the workbook returned by their engine on an accepted edit. -/
++theorem runWorkbook_replays_edit (s : SessionState) (cmd : WorkbookCommand) (req : ByteArray)
++    (wb next : Workbook) (out : ByteArray) (reachable : Replay.Reachable s.replaySession)
++    (before : workbookFromWorld s.world = .ok wb) (edit : cmd.apply wb req = .ok (next, out))
++    (mutates : cmd.isReadOnly req = false) (ok : (runWorkbook s cmd req).2.2 = 0) :
++    (workbookFromWorld (Log.replay Replay.deployed Replay.genesis
++      (runWorkbook s cmd req).1.replaySession.log)).toOption = some next := by
++  cases he : req.isEmpty with
++  | true =>
++    simp only [runWorkbook, he, ↓reduceIte] at ok
++    exact absurd ok (by decide : (-3 : Int32) ≠ 0)
++  | false =>
++    simp only [runWorkbook, he, before, edit, mutates, Bool.false_eq_true, ↓reduceIte] at ok ⊢
++    exact commitWorkbook_replays_edit s cmd req next out reachable ok
+ 
+ theorem isHardwareProjectionFormat_cae_pde_formats :
+     (["mna-dae@1", "vivado-sta@1", "openpdk-drc-sta@1", "hyperbolic-fvm@1",
+diff --git a/lean/Obend/Polis/EpiphanyCompositor.lean b/lean/Obend/Polis/EpiphanyCompositor.lean
+index 0fba4dff..00c6a917 100644
+--- a/lean/Obend/Polis/EpiphanyCompositor.lean
++++ b/lean/Obend/Polis/EpiphanyCompositor.lean
+@@ -16,6 +16,7 @@ public import Obend.Hardware.HDL
+ public import Obend.Hardware.YosysLec
+ public import Obend.Judge.Class
+ public import Obend.Vault.FrustumMembrane
++import all Obend.Vault.FrustumMembrane
+ public section
+ namespace Obend.Polis.EpiphanyCompositor
+ open Obend.Crypto Obend.Digest.Cshake256 Obend.Digest.HashBytes
+@@ -679,7 +680,10 @@ def bytesEq (a b : ByteArray) : Bool := a.data.toList == b.data.toList
+ theorem bytesEq_iff (a b : ByteArray) : bytesEq a b = true ↔ a = b := by
+   unfold bytesEq; rw [beq_iff_eq]
+   exact ⟨byteArray_eq_of_toList_eq, congrArg (fun (x : ByteArray) => x.data.toList)⟩
+-structure EpiphanyFrameQuery where
++variable {w : World} {viewer : CellId}
++
++/-- The caller chooses the authority snapshot for the entire session. -/
++structure EpiphanyFrameQuery (w : World) (viewer : CellId) where
+   (policy : EpiphanyDisplayPolicy) (prevMonoSeq? : Option UInt64) (rawFrame deliveredFrame : SensorFrame)
+   (claimedSeal : ByteArray) (beliefPlane : UntrustedBeliefPlane)
+   (hazardPlane : PhysicalHazardReticlePlane) (chromePlane : TrustedConsentChromePlane)
+@@ -690,7 +694,7 @@ structure EpiphanyScanoutCert where
+ inductive EpiphanyRefusalClause where
+   | invalidDisplayPolicy | nonOpaqueConsentChrome | nonMonotoneSensorSeq
+   | malformedSensorGeometry | unredactedPrivateRoi | sealMismatch
+-  | chromeIntrusion | hazardVisibilityViolation | certWitnessMismatch deriving DecidableEq, Repr
++  | unauthorizedBeliefOverlay | chromeIntrusion | hazardVisibilityViolation | certWitnessMismatch deriving DecidableEq, Repr
+ def MonoSeqAdvances (prev? : Option UInt64) (cur : UInt64) : Prop :=
+   cur ≠ maxSensorMonoSeq ∧ match prev? with | none => True | some prev => prev.toNat < cur.toNat
+ def checkMonoSeqAdvances (prev? : Option UInt64) (cur : UInt64) : Bool :=
+@@ -699,24 +703,38 @@ theorem checkMonoSeqAdvances_iff (prev? : Option UInt64) (cur : UInt64) :
+     checkMonoSeqAdvances prev? cur = true ↔ MonoSeqAdvances prev? cur := by
+   cases prev? <;> simp [checkMonoSeqAdvances, MonoSeqAdvances, bne_iff_ne]
+ /-- Declarative semantic meaning established by `epiphanyScanoutJudge` (never restates `check`). -/
+-structure EpiphanyScanoutMeaning (q : EpiphanyFrameQuery) (c : EpiphanyScanoutCert) : Prop where
++structure EpiphanyScanoutMeaning (q : EpiphanyFrameQuery w viewer) (c : EpiphanyScanoutCert) : Prop where
+   (validPolicy : ValidDisplayPolicy q.policy) (opaqueChrome : OpaqueConsentChrome q.policy q.chromePlane)
+   (ledHonest : q.rawFrame.tiles ≠ [] → q.chromePlane.sensorLedActive = true)
+   (seqMonotone : MonoSeqAdvances q.prevMonoSeq? q.rawFrame.monoSeq) (frameGeometry : checkFrameGeometry q.rawFrame = true)
+   (roiRedacted : q.deliveredFrame = redactSensorFrame q.rawFrame)
+   (sealAuthentic : q.claimedSeal = sensorFrameSeal (redactSensorFrame q.rawFrame))
++  (observable : ∀ ov ∈ q.beliefPlane.overlays, Reach w viewer ov.cellId)
+   (noIntrusion : ∀ ov ∈ q.beliefPlane.overlays, overlayIntrudesChrome q.policy q.chromePlane ov = false)
+   (hazardsValid : AllHazardsValid q.policy q.hazardPlane)
+   (certMatchesRed : c.auditedRedactedFrame = q.deliveredFrame) (certMatchesSeal : c.auditedSeal = q.claimedSeal)
+   (certMatchesCnt : c.verifiedOverlayCount = q.beliefPlane.overlays.length)
+-structure EpiphanyDecidableFragment (q : EpiphanyFrameQuery) : Prop where
++structure EpiphanyDecidableFragment (q : EpiphanyFrameQuery w viewer) : Prop where
+   (overlayBudget : q.beliefPlane.overlays.length ≤ maxEpiphanyViewNodes)
+   (tileBudget : q.rawFrame.tiles.length ≤ maxEpiphanySensorTiles)
+-def epiphanyWorkCost (q : EpiphanyFrameQuery) : Nat :=
++def epiphanyWorkCost (q : EpiphanyFrameQuery w viewer) : Nat :=
+   q.beliefPlane.overlays.length + q.hazardPlane.boxes.length + q.rawFrame.tiles.length
+-def checkEpiphanyScanout (grade : Nat) (q : EpiphanyFrameQuery) (c : EpiphanyScanoutCert) :
++/-- Share the viewer's capability crawl across the plane. -/
++def overlaysObservable (q : EpiphanyFrameQuery w viewer) : Bool :=
++  let visible := w.visible viewer
++  q.beliefPlane.overlays.all fun ov => visible.contains ov.cellId
++
++theorem overlaysObservable_iff (q : EpiphanyFrameQuery w viewer) :
++    overlaysObservable q = true ↔ ∀ ov ∈ q.beliefPlane.overlays, Reach w viewer ov.cellId := by
++  unfold overlaysObservable
++  rw [List.all_eq_true]
++  exact ⟨fun h ov hm => Obend.Vault.FrustumMembrane.canObserve_iff.mp (h ov hm),
++    fun h ov hm => Obend.Vault.FrustumMembrane.canObserve_iff.mpr (h ov hm)⟩
++
++def checkEpiphanyScanout (grade : Nat) (q : EpiphanyFrameQuery w viewer) (c : EpiphanyScanoutCert) :
+     Obend.Judge.Verdict EpiphanyRefusalClause :=
+   if decide (grade < epiphanyWorkCost q) then .uncovered
++  else if !overlaysObservable q then .refused .unauthorizedBeliefOverlay [9]
+   else if !checkDisplayPolicy q.policy then .refused .invalidDisplayPolicy [0]
+   else if !(checkOpaqueConsentChrome q.policy q.chromePlane && (q.rawFrame.tiles.isEmpty || q.chromePlane.sensorLedActive)) then
+     .refused .nonOpaqueConsentChrome [1]
+@@ -735,7 +753,7 @@ private theorem guard_refused_ok {C : Type} {cond : Bool} {cl : C} {p : List Nat
+   cases cond with | true => cases h | false => exact ⟨rfl, h⟩
+ private theorem of_not_eq_false {b : Bool} (h : (!b) = false) : b = true := by
+   cases b with | true => rfl | false => cases h
+-private theorem meaning_implies_query_checks {q : EpiphanyFrameQuery} {c : EpiphanyScanoutCert} (hm : EpiphanyScanoutMeaning q c) :
++private theorem meaning_implies_query_checks {q : EpiphanyFrameQuery w viewer} {c : EpiphanyScanoutCert} (hm : EpiphanyScanoutMeaning q c) :
+     checkDisplayPolicy q.policy = true ∧
+     (checkOpaqueConsentChrome q.policy q.chromePlane && (q.rawFrame.tiles.isEmpty || q.chromePlane.sensorLedActive)) = true ∧
+     checkMonoSeqAdvances q.prevMonoSeq? q.rawFrame.monoSeq = true ∧ checkFrameGeometry q.rawFrame = true ∧
+@@ -747,12 +765,13 @@ private theorem meaning_implies_query_checks {q : EpiphanyFrameQuery} {c : Epiph
+   · rw [Bool.and_eq_true_iff]; refine ⟨(checkOpaqueConsentChrome_iff _ _).mpr hm.opaqueChrome, ?_⟩
+     cases hT : q.rawFrame.tiles with | nil => rfl | cons _ _ => simp [hm.ledHonest (by simp [hT])]
+   · unfold anyOverlayIntrudesChrome; rw [List.any_eq_false]; intro ov hMem; simp [hm.noIntrusion ov hMem]
+-theorem checkEpiphanyScanout_ok_iff (r : Nat) (q : EpiphanyFrameQuery) (c : EpiphanyScanoutCert) :
++theorem checkEpiphanyScanout_ok_iff (r : Nat) (q : EpiphanyFrameQuery w viewer) (c : EpiphanyScanoutCert) :
+     checkEpiphanyScanout r q c = .ok ↔ epiphanyWorkCost q ≤ r ∧ EpiphanyScanoutMeaning q c := by
+   constructor
+   · intro hOk; unfold checkEpiphanyScanout at hOk
+     cases hGrade : decide (r < epiphanyWorkCost q)
+     · rw [hGrade] at hOk; simp only [Bool.false_eq_true, ↓reduceIte] at hOk
++      obtain ⟨hObsN, hOk⟩ := guard_refused_ok hOk
+       obtain ⟨hPolN, hOk⟩ := guard_refused_ok hOk; obtain ⟨hChN, hOk⟩ := guard_refused_ok hOk
+       obtain ⟨hSeqN, hOk⟩ := guard_refused_ok hOk; obtain ⟨hGeomN, hOk⟩ := guard_refused_ok hOk
+       obtain ⟨hRedN, hOk⟩ := guard_refused_ok hOk; obtain ⟨hSealN, hOk⟩ := guard_refused_ok hOk
+@@ -761,7 +780,8 @@ theorem checkEpiphanyScanout_ok_iff (r : Nat) (q : EpiphanyFrameQuery) (c : Epip
+       obtain ⟨hChOp, hLedOr⟩ := Bool.and_eq_true_iff.mp (of_not_eq_false hChN)
+       obtain ⟨⟨hCRed, hCSeal⟩, hCCnt⟩ := (Bool.and_eq_true_iff.mp (of_not_eq_false hCertN)).imp Bool.and_eq_true_iff.mp id
+       refine ⟨by have := decide_eq_false_iff_not.mp hGrade; omega,
+-        { validPolicy := (checkDisplayPolicy_iff _).mp (of_not_eq_false hPolN)
++        { observable := (overlaysObservable_iff q).mp (of_not_eq_false hObsN)
++          validPolicy := (checkDisplayPolicy_iff _).mp (of_not_eq_false hPolN)
+           opaqueChrome := (checkOpaqueConsentChrome_iff _ _).mp hChOp
+           ledHonest := fun hNe => by cases hT : q.rawFrame.tiles with | nil => exact False.elim (hNe hT) | cons _ _ => simpa [hT] using hLedOr
+           seqMonotone := (checkMonoSeqAdvances_iff _ _).mp (of_not_eq_false hSeqN)
+@@ -782,17 +802,17 @@ theorem checkEpiphanyScanout_ok_iff (r : Nat) (q : EpiphanyFrameQuery) (c : Epip
+     have hCRed : (c.auditedRedactedFrame == q.deliveredFrame) = true := beq_iff_eq.mpr hm.certMatchesRed
+     have hCSeal : bytesEq c.auditedSeal q.claimedSeal = true := (bytesEq_iff _ _).mpr hm.certMatchesSeal
+     have hCCnt : (c.verifiedOverlayCount == q.beliefPlane.overlays.length) = true := beq_iff_eq.mpr hm.certMatchesCnt
+-    unfold checkEpiphanyScanout; rw [hGrade, hPol, hCh, hSeq, hGeom, hRed, hSeal, hIntr, hHaz, hCRed, hCSeal, hCCnt]; rfl
+-theorem checkEpiphanyScanout_sound {r : Nat} {q : EpiphanyFrameQuery} {c : EpiphanyScanoutCert}
++    unfold checkEpiphanyScanout; rw [hGrade, (overlaysObservable_iff q).mpr hm.observable, hPol, hCh, hSeq, hGeom, hRed, hSeal, hIntr, hHaz, hCRed, hCSeal, hCCnt]; rfl
++theorem checkEpiphanyScanout_sound {r : Nat} {q : EpiphanyFrameQuery w viewer} {c : EpiphanyScanoutCert}
+     (hOk : checkEpiphanyScanout r q c = .ok) : EpiphanyScanoutMeaning q c := ((checkEpiphanyScanout_ok_iff r q c).mp hOk).2
+-theorem checkEpiphanyScanout_refuted {r : Nat} {q : EpiphanyFrameQuery} {c : EpiphanyScanoutCert}
++theorem checkEpiphanyScanout_refuted {r : Nat} {q : EpiphanyFrameQuery w viewer} {c : EpiphanyScanoutCert}
+     {k : EpiphanyRefusalClause} {p : List Nat}
+     (hRef : checkEpiphanyScanout r q c = .refused k p) (hRefutes : epiphanyClauseRefutes k = true) :
+     ∀ c', ¬ EpiphanyScanoutMeaning q c' := by
+   intro c' hm; obtain ⟨hPol, hCh, hSeq, hGeom, hRed, hSeal, hIntr, hHaz⟩ := meaning_implies_query_checks hm
+   unfold checkEpiphanyScanout at hRef
+   cases hGrade : decide (r < epiphanyWorkCost q)
+-  · rw [hGrade, hPol, hCh, hSeq, hGeom, hRed, hSeal, hIntr, hHaz] at hRef
++  · rw [hGrade, (overlaysObservable_iff q).mpr hm.observable, hPol, hCh, hSeq, hGeom, hRed, hSeal, hIntr, hHaz] at hRef
+     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hRef
+     cases hCert : (c.auditedRedactedFrame == q.deliveredFrame && bytesEq c.auditedSeal q.claimedSeal &&
+         c.verifiedOverlayCount == q.beliefPlane.overlays.length) <;> rw [hCert] at hRef
+@@ -800,7 +820,7 @@ theorem checkEpiphanyScanout_refuted {r : Nat} {q : EpiphanyFrameQuery} {c : Epi
+     · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hRef; cases hRef
+   · rw [hGrade] at hRef; cases hRef
+ /-- **First-Class Epiphany Lens Scanout & Sensor-Sealing Judge (`epiphanyScanoutJudge`)**. -/
+-instance epiphanyScanoutJudge : Obend.Judge EpiphanyFrameQuery EpiphanyScanoutCert where
++instance epiphanyScanoutJudge : Obend.Judge (EpiphanyFrameQuery w viewer) EpiphanyScanoutCert where
+   Clause := EpiphanyRefusalClause; Meaning := EpiphanyScanoutMeaning; check := checkEpiphanyScanout
+   sound := checkEpiphanyScanout_sound; refutes := epiphanyClauseRefutes; refuted := checkEpiphanyScanout_refuted
+   Fragment := EpiphanyDecidableFragment
+@@ -809,27 +829,27 @@ instance epiphanyScanoutJudge : Obend.Judge EpiphanyFrameQuery EpiphanyScanoutCe
+     refine ⟨⟨q.deliveredFrame, q.claimedSeal, q.beliefPlane.overlays.length⟩, epiphanyWorkCost q,
+       (checkEpiphanyScanout_ok_iff _ _ _).mpr ⟨Nat.le_refl _,
+         ⟨hm.validPolicy, hm.opaqueChrome, hm.ledHonest, hm.seqMonotone, hm.frameGeometry, hm.roiRedacted,
+-         hm.sealAuthentic, hm.noIntrusion, hm.hazardsValid, rfl, rfl, rfl⟩⟩⟩
++         hm.sealAuthentic, hm.observable, hm.noIntrusion, hm.hazardsValid, rfl, rfl, rfl⟩⟩⟩
+   mono := by
+     intro r r' q c hle hDecided; unfold checkEpiphanyScanout at hDecided ⊢
+     cases hLt : decide (r < epiphanyWorkCost q) with
+     | true => rw [hLt] at hDecided; exact False.elim (hDecided rfl)
+     | false => have hNotLt := decide_eq_false_iff_not.mp hLt; rw [decide_eq_false (by omega : ¬ r' < epiphanyWorkCost q)]
+-structure EpiphanySessionTurn where (grade : Nat) (query : EpiphanyFrameQuery) (cert : EpiphanyScanoutCert) deriving DecidableEq, Repr
+-def stepEpiphanySession (policy : EpiphanyDisplayPolicy) (st : SensorSealerState) (turn : EpiphanySessionTurn) : Option SensorSealerState :=
++structure EpiphanySessionTurn (w : World) (viewer : CellId) where (grade : Nat) (query : EpiphanyFrameQuery w viewer) (cert : EpiphanyScanoutCert) deriving DecidableEq, Repr
++def stepEpiphanySession (policy : EpiphanyDisplayPolicy) (st : SensorSealerState) (turn : EpiphanySessionTurn w viewer) : Option SensorSealerState :=
+   if turn.query.policy == policy && turn.query.prevMonoSeq? == st.lookupSeq turn.query.rawFrame.sensorId then
+     match checkEpiphanyScanout turn.grade turn.query turn.cert, stepSensorSealer st turn.query.rawFrame with
+     | .ok, .ok (st', _, _) => some st' | _, _ => none
+   else none
+-inductive ValidEpiphanySessionTrace (policy : EpiphanyDisplayPolicy) :
+-    SensorSealerState → List EpiphanySessionTurn → SensorSealerState → Prop where
+-  | nil (st : SensorSealerState) : ValidEpiphanySessionTrace policy st [] st
+-  | cons {st stMid stEnd : SensorSealerState} {t : EpiphanySessionTurn} {ts : List EpiphanySessionTurn} :
+-      stepEpiphanySession policy st t = some stMid → ValidEpiphanySessionTrace policy stMid ts stEnd →
+-      ValidEpiphanySessionTrace policy st (t :: ts) stEnd
++inductive ValidEpiphanySessionTrace {w : World} {viewer : CellId} (policy : EpiphanyDisplayPolicy) :
++    SensorSealerState → List (EpiphanySessionTurn w viewer) → SensorSealerState → Prop where
++  | nil (st : SensorSealerState) : ValidEpiphanySessionTrace (w := w) (viewer := viewer) policy st [] st
++  | cons {st stMid stEnd : SensorSealerState} {t : EpiphanySessionTurn w viewer} {ts : List (EpiphanySessionTurn w viewer)} :
++      stepEpiphanySession policy st t = some stMid → ValidEpiphanySessionTrace (w := w) (viewer := viewer) policy stMid ts stEnd →
++      ValidEpiphanySessionTrace (w := w) (viewer := viewer) policy st (t :: ts) stEnd
+ theorem validEpiphanySessionTrace_sound {policy : EpiphanyDisplayPolicy} :
+-    ∀ {turns : List EpiphanySessionTurn} {st₀ stEnd : SensorSealerState},
+-      ValidEpiphanySessionTrace policy st₀ turns stEnd →
++    ∀ {turns : List (EpiphanySessionTurn w viewer)} {st₀ stEnd : SensorSealerState},
++      ValidEpiphanySessionTrace (w := w) (viewer := viewer) policy st₀ turns stEnd →
+       (∀ t ∈ turns, EpiphanyScanoutMeaning t.query t.cert) ∧ ValidSensorSealTrace st₀ (turns.map (·.query.rawFrame)) stEnd
+   | [], _, _, .nil st => ⟨(fun _ hm => nomatch hm), ValidSensorSealTrace.nil st⟩
+   | t :: _, st, _, .cons hStep hRest => by
+@@ -860,10 +880,10 @@ def canonicalRawSensorFrame : SensorFrame :=
+     tiles := [⟨0, 0, 4, 2,
+       [ ⟨10, 20, 30, 255⟩, ⟨99, 99, 99, 255⟩, ⟨88, 77, 66, 255⟩, ⟨40, 50, 60, 255⟩
+       , ⟨70, 80, 90, 255⟩, ⟨100, 110, 120, 255⟩, ⟨130, 140, 150, 255⟩, ⟨160, 170, 180, 255⟩ ]⟩] }
+-def canonicalFrameQuery : EpiphanyFrameQuery :=
++def canonicalFrameQuery : EpiphanyFrameQuery Obend.Vault.FrustumMembrane.demoWorld "alice" :=
+   let red := redactSensorFrame canonicalRawSensorFrame
+   ⟨canonicalDisplayPolicy, some 41, canonicalRawSensorFrame, red, sensorFrameSeal red,
+-   ⟨[⟨"cell/nav", .pillBadge, ⟨40, 60, 30, 20⟩, ⟨80, 160, 255, 180⟩⟩]⟩,
++   ⟨[⟨"bob", .pillBadge, ⟨40, 60, 30, 20⟩, ⟨80, 160, 255, 180⟩⟩]⟩,
+    ⟨[canonicalHazardBox]⟩, canonicalConsentChrome⟩
+ def canonicalScanoutCert : EpiphanyScanoutCert :=
+   ⟨canonicalFrameQuery.deliveredFrame, canonicalFrameQuery.claimedSeal, 1⟩
+@@ -882,20 +902,29 @@ theorem epiphanyScanoutJudge_inhabited_ok :
+     { validPolicy := canonicalDisplayPolicy_valid, opaqueChrome := canonicalConsentChrome_opaque
+       ledHonest := fun _ => rfl, seqMonotone := (checkMonoSeqAdvances_iff _ _).mp (by decide)
+       frameGeometry := by decide, roiRedacted := rfl, sealAuthentic := rfl
++      observable := (overlaysObservable_iff _).mp (by decide)
+       noIntrusion := fun ov hMem => by
+         simp only [canonicalFrameQuery, List.mem_singleton] at hMem; subst hMem; decide
+       hazardsValid := fun box hMem => by
+         simp only [canonicalFrameQuery, List.mem_singleton] at hMem; subst hMem; exact canonicalHazardBox_valid
+       certMatchesRed := rfl, certMatchesSeal := rfl, certMatchesCnt := rfl }
+   exact ⟨hFrag, (checkEpiphanyScanout_ok_iff 10 _ _).mpr ⟨by decide, hm⟩, hm⟩
+-theorem epiphanyScanoutJudge_refutes_nonconstant :
+-    epiphanyScanoutJudge.refutes .chromeIntrusion = true ∧
+-    epiphanyScanoutJudge.refutes .nonMonotoneSensorSeq = true ∧
+-    epiphanyScanoutJudge.refutes .unredactedPrivateRoi = true ∧
+-    epiphanyScanoutJudge.refutes .sealMismatch = true ∧
+-    epiphanyScanoutJudge.refutes .certWitnessMismatch = false := ⟨rfl, rfl, rfl, rfl, rfl⟩
++theorem checkEpiphanyScanout_unreachable (q : EpiphanyFrameQuery w viewer)
++    (c : EpiphanyScanoutCert) (grade : Nat) (budget : epiphanyWorkCost q ≤ grade)
++    {ov : BeliefViewOverlay} (member : ov ∈ q.beliefPlane.overlays) (hidden : ¬ Reach w viewer ov.cellId) :
++    checkEpiphanyScanout grade q c = .refused .unauthorizedBeliefOverlay [9] := by
++  have no : overlaysObservable q = false := Bool.eq_false_iff.mpr
++    (fun h => hidden ((overlaysObservable_iff q).mp h ov member))
++  simp [checkEpiphanyScanout, Nat.not_lt_of_ge budget, no]
++
++theorem epiphanyScanoutJudge_refutes_nonconstant (w : World) (viewer : CellId) :
++    (epiphanyScanoutJudge (w := w) (viewer := viewer)).refutes .chromeIntrusion = true ∧
++    (epiphanyScanoutJudge (w := w) (viewer := viewer)).refutes .nonMonotoneSensorSeq = true ∧
++    (epiphanyScanoutJudge (w := w) (viewer := viewer)).refutes .unredactedPrivateRoi = true ∧
++    (epiphanyScanoutJudge (w := w) (viewer := viewer)).refutes .sealMismatch = true ∧
++    (epiphanyScanoutJudge (w := w) (viewer := viewer)).refutes .certWitnessMismatch = false := ⟨rfl, rfl, rfl, rfl, rfl⟩
+ theorem validEpiphanySessionTrace_inhabited :
+-    ∃ st₀ turns stEnd, 0 < turns.length ∧ ValidEpiphanySessionTrace canonicalDisplayPolicy st₀ turns stEnd := by
++    ∃ st₀ turns stEnd, 0 < turns.length ∧ ValidEpiphanySessionTrace (w := Obend.Vault.FrustumMembrane.demoWorld) (viewer := "alice") canonicalDisplayPolicy st₀ turns stEnd := by
+   have hChk : checkEpiphanyScanout 10 canonicalFrameQuery canonicalScanoutCert = .ok := epiphanyScanoutJudge_inhabited_ok.2.1
+   have hStep : stepEpiphanySession canonicalDisplayPolicy ⟨[(7, 41)], []⟩ ⟨10, canonicalFrameQuery, canonicalScanoutCert⟩ =
+       some ⟨[(7, 42)], [(7, 42, canonicalFrameQuery.claimedSeal)]⟩ := by
+diff --git a/lean/Obend/SemanticKG/SemanticCert.lean b/lean/Obend/SemanticKG/SemanticCert.lean
+index 5b433b41..25769871 100644
+--- a/lean/Obend/SemanticKG/SemanticCert.lean
++++ b/lean/Obend/SemanticKG/SemanticCert.lean
+@@ -249,6 +249,19 @@ theorem semantic_positive_cert_sound
+     hDer, hWne, ⟨hLeads, hSubR, hAcc'⟩,
+     verifyMaskedAjtaiOpening_sound pp beta rcpt.ajtaiComm rcpt.ajtaiWitness rcpt.ajtaiMask hAjtai⟩
+ 
++private theorem verifyEdbSpanOpening_intro
++    {root : VpaJson.SpanRoot} {g : GrammarSpec} {op : EdbSpanOpening}
++    (idx : op.merkleProof.index = op.chunkIdx)
++    (merkle : verifyDatabankChunkInclusion root op.chunk op.merkleProof = true)
++    (red : checkRedactionDelimiterConfined op.chunk.rawBytes op.redactionPol = true)
++    (span : op.redactionPol.disclosedSpans.toList.contains op.disclosedSpan = true)
++    (lo : op.disclosedSpan.1 ≤ op.atom.byteStart) (hi : op.atom.byteStart + op.atom.byteLen ≤ op.disclosedSpan.2)
++    (parsed : ∃ atoms, extractSpanBoundAtoms g op.chunk = .ok atoms ∧ op.atom ∈ atoms)
++    (nz : op.baseWeight ≠ ProvenanceSemiringOps.zero) : verifyEdbSpanOpening root g op = true := by
++  obtain ⟨atoms, extract, mem⟩ := parsed
++  simp only [verifyEdbSpanOpening, idx, beq_self_eq_true, merkle, red, span, decide_eq_true lo,
++    decide_eq_true hi, extract, Array.contains_iff_mem.mpr mem, bne_iff_ne.mpr nz, Bool.and_self]
++
+ /-- Non-vacuity witness for `verifyPositiveReceipt` (zero Keccak kernel evaluation). -/
+ theorem verifyPositiveReceipt_inhabited (predSym : UInt32) (rights : UInt64) :
+     let raw := "{\"p\":\"rel\",\"a\":\"x\"}".toByteArray
+@@ -291,11 +304,8 @@ theorem verifyPositiveReceipt_inhabited (predSym : UInt32) (rights : UInt64) :
+   have hSpMem : redPol.disclosedSpans.toList.contains (0, 19) = true := by decide
+   have hEx' : extractSpanBoundAtoms g doc = .ok atoms := hEx
+   have hOpOk : verifyEdbSpanOpening (databankChunkMerkleRoot db) g op = true := by
+-    have hPrfIdx : (databankChunkMerkleProof db 0).index = 0 := rfl
+-    have hStart0 : decide (0 ≤ a.byteStart) = true := by simp
+-    have hEnd19 : decide (a.byteStart + a.byteLen ≤ 19) = true := decide_eq_true hInBounds
+-    simp only [verifyEdbSpanOpening, op, hPrfIdx, beq_self_eq_true, hMerkle, hRedConf, hSpMem,
+-      hStart0, hEnd19, hEx', Array.contains_iff_mem.mpr haMem, bne_iff_ne.mpr hOneNeZero, Bool.and_self]
++    exact verifyEdbSpanOpening_intro (op := op) rfl hMerkle hRedConf hSpMem
++      (Nat.zero_le _) hInBounds ⟨atoms, hEx', haMem⟩ hOneNeZero
+   have hDagOk : verifyPosLineageDag #[op] #[] #[.edbLeaf 0 target ProvenanceSemiringOps.one]
+       target ProvenanceSemiringOps.one = true := by
+     simp [verifyPosLineageDag, verifyPosLineageNode, bne_iff_ne.mpr hOneNeZero, op, target,
+diff --git a/lean/Obend/Trailblaze/StageBInstances.lean b/lean/Obend/Trailblaze/StageBInstances.lean
+index 6f6a527f..21b03a4b 100644
+--- a/lean/Obend/Trailblaze/StageBInstances.lean
++++ b/lean/Obend/Trailblaze/StageBInstances.lean
+@@ -4876,6 +4876,21 @@ theorem foldChain_emptyRevoked_oneHop
+   rw [hAtt, emptyRevoked_contains_false, emptyRevoked_contains_false]
+   simp only [Bool.not_false, Bool.and_self, ↓reduceIte, Pure.pure]
+ 
++private theorem stepPolisSession_of_checks {P : PCA} [DecidableEq P.Code] {A B : Assembly P}
++    (st : PolisSessionState P.Code) (turn : PolisTurn A B)
++    (fresh : decide (turn.inputCode ∈ st.revokedCodes) = false)
++    (budget : decide (turnMandateCost turn ≤ st.mandateBudget) = true)
++    (horizon : checkMemAfterHorizon st.lastTimestamp turn.onlineMem = true)
++    (memory : checkSessionMemory st turn = true) (admitted : refusePolisTurn turn = none) :
++    stepPolisSession st turn = some
++      { revokedCodes := turn.inputCode :: st.revokedCodes
++        mandateBudget := st.mandateBudget - turnMandateCost turn
++        lastTimestamp := advanceMemHorizon st.lastTimestamp turn.onlineMem
++        ramLog := st.ramLog ++ turn.onlineMem.toArray
++        memRoot := turn.ramPostRoot } := by
++  simp only [stepPolisSession, refusePolisSessionStep, fresh, budget, horizon, memory, admitted,
++    Bool.not_true, Bool.false_eq_true, ↓reduceIte]
++
+ /-- Compose two authenticated fixture turns across a pinned budget. The concrete RAM and
+     DECO acceptance premises are exercised by the compiled Stage-B test; this theorem
+     proves their state, authority, and budget composition without evaluating hashes. -/
+@@ -4923,19 +4938,13 @@ theorem runStageBCathedralTrace_two_turn_inhabited
+     have hb : decide (turnMandateCost sampleValidPolisTurn ≤ sampleInitSessionState.mandateBudget) = true := by decide
+     have ht : checkMemAfterHorizon sampleInitSessionState.lastTimestamp sampleValidPolisTurn.onlineMem = true := by decide
+     have hk : refusePolisTurn sampleValidPolisTurn = none := by rfl
+-    have hm : checkSessionMemory sampleInitSessionState sampleValidPolisTurn = true := hMem₁
+-    simp only [stepPolisSession, refusePolisSessionStep, hb, ht, hm, hk,
+-      Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+-    rfl
++    exact stepPolisSession_of_checks _ _ (by decide) hb ht hMem₁ hk
+   have hPol₂ : stepPolisSession p₁ sampleSecondPolisTurn = some p₂ := by
+     have hf : decide (sampleSecondPolisTurn.inputCode ∈ p₁.revokedCodes) = false := by decide
+     have hb : decide (turnMandateCost sampleSecondPolisTurn ≤ p₁.mandateBudget) = true := by decide
+     have ht : checkMemAfterHorizon p₁.lastTimestamp sampleSecondPolisTurn.onlineMem = true := by decide
+     have hk : refusePolisTurn sampleSecondPolisTurn = none := by rfl
+-    have hm : checkSessionMemory p₁ sampleSecondPolisTurn = true := hMem₂
+-    simp only [stepPolisSession, refusePolisSessionStep, hf, hb, ht, hm, hk,
+-      Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+-    rfl
++    exact stepPolisSession_of_checks _ _ hf hb ht hMem₂ hk
+   have hCath₁ : stepCathedralTrace sampleInitTraceState sampleCathedralTurn = some c₁ := by
+     have hNext₁ : sampleCathedralTurn.clusterCtx.step.nextWeightsRoot = 0x33334444 := by decide
+     have hEp₁ : sampleCathedralTurn.fpgaReceipt.epoch = 1 := by decide
+diff --git a/lean/Obend/Vault/Store.lean b/lean/Obend/Vault/Store.lean
+index d4f64586..feb1526a 100644
+--- a/lean/Obend/Vault/Store.lean
++++ b/lean/Obend/Vault/Store.lean
+@@ -1176,6 +1176,23 @@ theorem judgeOtherLinks_filter (es : List Entry) (world : VaultStore) (pr : Prep
+   intro e _ he b
+   simp only [he, Bool.false_and, Bool.and_false, Bool.false_eq_true, ite_false]
+ 
++/-- Each cited page judges the writer by its backlink laws, in resolution order. -/
++def judgeOutgoingLinks (es res : List Entry) (world : VaultStore) (pr : Prepared) (over : List (String × Obend.Core.Data.Data))
++    (cited : List String) : Except String Unit := do
++  for x in cited do
++    if x != pr.p.name then
++      if let some e := es.find? (·.name == x) then
++        match lawsFor es e.name e.graph with
++        | .ok elaws =>
++          let theirsBy := byLaws elaws
++          -- in a turn over several pages (`over`), whether the page links back is read on the
++          -- turn's tip: `res` carries each page the turn writes at its new version
++          let gx := if over.isEmpty then e.graph else ((res.find? (·.name == x)).map (·.graph)).getD e.graph
++          if let some r := (if theirsBy.isEmpty then none
++              else judgeLinksIn (listedStore world (if (linkTargets gx).contains pr.p.id then [pr.p.name] else [])) e.name theirsBy pr.rq [pr.p.name]) then
++            throw (byRefusalText pr.p.name e.name elaws r pr.facts)
++        | .error _ => pure ()
++
+ /-- **Judge a prepared write**: its laws on its old and new states, its rows, and the laws over links
+ (this page's at the pages it links to, every linking page's at this page), read on the store its
+ write turn describes with the pages `over` at the states given (the tip of a turn over several
+@@ -1235,20 +1252,7 @@ pages; `[]` for a write alone). -/
+         let listed := ((linkTargets G').filterMap fun q => (es.find? (·.id == q)).map (·.name))
+         judgeLinksIn (listedStore world listed) p.name mineBy rq linkers) then
+       throw (byRefusalText p.name p.name laws r facts)
+-    for x in citedNames res G' do
+-      if x != p.name then
+-        if let some e := es.find? (·.name == x) then
+-          match lawsFor es e.name e.graph with
+-          | .ok elaws =>
+-            let theirsBy := byLaws elaws
+-            -- in a turn over several pages (`over`), whether the page links back is read on the
+-            -- turn's tip: `res` carries each page the turn writes at its new version
+-            let gx := if over.isEmpty then e.graph else ((res.find? (·.name == x)).map (·.graph)).getD e.graph
+-            if let some r := (if theirsBy.isEmpty then none
+-                else judgeLinksIn (listedStore world (if (linkTargets gx).contains p.id then [p.name] else [])) e.name theirsBy rq [p.name]) then
+-              throw (byRefusalText p.name e.name elaws r facts)
+-          | .error _ => pure ()
+-    pure ()
++    judgeOutgoingLinks es res world pr over (citedNames res G')
+   | .refused law reason =>
+     throw (refusalText p.name laws law reason facts (occ.old o n) n
+       ((scalarFields (settled G')).map (·.1)) ++
+diff --git a/lean/tests/metasystem/EpiphanyCompositorTest.lean b/lean/tests/metasystem/EpiphanyCompositorTest.lean
+index 63db42d7..5ec8dfbe 100644
+--- a/lean/tests/metasystem/EpiphanyCompositorTest.lean
++++ b/lean/tests/metasystem/EpiphanyCompositorTest.lean
+@@ -13,6 +13,7 @@ Verifies `Obend.Polis.EpiphanyCompositor`:
+ -/
+ public import Obend.Polis.EpiphanyCompositor
+ import all Obend.Polis.EpiphanyCompositor
++import all Obend.Vault.FrustumMembrane
+ import all Obend.Hardware.HDL
+ import all Obend.Hardware.YosysLec
+ import all Obend.Judge.Class
+@@ -97,28 +98,45 @@ private def testHazardPlane : PhysicalHazardReticlePlane :=
+ #guard checkEpiphanyScanout 0 canonicalFrameQuery canonicalScanoutCert == .uncovered
+ #guard checkEpiphanyScanout 10 canonicalFrameQuery canonicalScanoutCert == .ok
+ 
+-private def intrudingQuery : EpiphanyFrameQuery :=
++private def hiddenQuery : EpiphanyFrameQuery demoWorld "alice" :=
++  { canonicalFrameQuery with beliefPlane := ⟨[⟨"vault", .pillBadge, ⟨40, 60, 30, 20⟩, ⟨80, 160, 255, 180⟩⟩]⟩ }
++
++private theorem hiddenQuery_refused (c : EpiphanyScanoutCert) :
++    checkEpiphanyScanout 10 hiddenQuery c = .refused .unauthorizedBeliefOverlay [9] := by
++  apply checkEpiphanyScanout_unreachable _ _ _ (by decide) (List.Mem.head _)
++  intro reach
++  have allowed := canObserve_iff.mpr reach
++  revert allowed
++  decide
++
++#tooth checkEpiphanyScanout_unreachable by
++  mutation overlaysObservable := fun _ => true
++
++#guard checkEpiphanyScanout 10 hiddenQuery canonicalScanoutCert == .refused .unauthorizedBeliefOverlay [9]
++#guard (stepEpiphanySession canonicalDisplayPolicy ⟨[(7, 41)], []⟩ ⟨10, hiddenQuery, canonicalScanoutCert⟩).isNone
++
++private def intrudingQuery : EpiphanyFrameQuery demoWorld "alice" :=
+   { canonicalFrameQuery with
+-    beliefPlane := { overlays := [⟨"cell/evil", .pillBadge, ⟨20, 12, 50, 20⟩, ⟨255, 255, 255, 255⟩⟩] } }
++    beliefPlane := { overlays := [⟨"bob", .pillBadge, ⟨20, 12, 50, 20⟩, ⟨255, 255, 255, 255⟩⟩] } }
+ #guard checkEpiphanyScanout 10 intrudingQuery canonicalScanoutCert ==
+   .refused .chromeIntrusion [6]
+ 
+-private def replayQuery : EpiphanyFrameQuery :=
++private def replayQuery : EpiphanyFrameQuery demoWorld "alice" :=
+   { canonicalFrameQuery with prevMonoSeq? := some 42 }
+ #guard checkEpiphanyScanout 10 replayQuery canonicalScanoutCert ==
+   .refused .nonMonotoneSensorSeq [2]
+ 
+-private def unredactedQuery : EpiphanyFrameQuery :=
++private def unredactedQuery : EpiphanyFrameQuery demoWorld "alice" :=
+   { canonicalFrameQuery with deliveredFrame := canonicalRawSensorFrame }
+ #guard checkEpiphanyScanout 10 unredactedQuery canonicalScanoutCert ==
+   .refused .unredactedPrivateRoi [4]
+ 
+-private def badSealQuery : EpiphanyFrameQuery :=
++private def badSealQuery : EpiphanyFrameQuery demoWorld "alice" :=
+   { canonicalFrameQuery with claimedSeal := ⟨(List.replicate 32 (0xFF : UInt8)).toArray⟩ }
+ #guard checkEpiphanyScanout 10 badSealQuery canonicalScanoutCert ==
+   .refused .sealMismatch [5]
+ 
+-private def washedHazardQuery : EpiphanyFrameQuery :=
++private def washedHazardQuery : EpiphanyFrameQuery demoWorld "alice" :=
+   { canonicalFrameQuery with
+     hazardPlane := { boxes := [{ canonicalHazardBox with hiColor := ⟨100, 100, 100, 40⟩ }] } }
+ #guard checkEpiphanyScanout 10 washedHazardQuery canonicalScanoutCert ==
+@@ -131,7 +149,7 @@ private def washedHazardQuery : EpiphanyFrameQuery :=
+ -- Multi-turn session progression (seq 1 -> seq 2 succeeds; seq 2 -> seq 2 replay fails).
+ private def turnFrame1 : SensorFrame := { canonicalRawSensorFrame with monoSeq := 1 }
+ private def turnRed1 : SensorFrame := redactSensorFrame turnFrame1
+-private def turnQuery1 : EpiphanyFrameQuery :=
++private def turnQuery1 : EpiphanyFrameQuery demoWorld "alice" :=
+   { canonicalFrameQuery with
+     prevMonoSeq? := none
+     rawFrame := turnFrame1
+@@ -141,7 +159,7 @@ private def turnCert1 : EpiphanyScanoutCert := ⟨turnRed1, turnQuery1.claimedSe
+ 
+ private def turnFrame2 : SensorFrame := { canonicalRawSensorFrame with monoSeq := 2 }
+ private def turnRed2 : SensorFrame := redactSensorFrame turnFrame2
+-private def turnQuery2 : EpiphanyFrameQuery :=
++private def turnQuery2 : EpiphanyFrameQuery demoWorld "alice" :=
+   { canonicalFrameQuery with
+     prevMonoSeq? := some 1
+     rawFrame := turnFrame2
+@@ -313,7 +331,7 @@ private def maxSeqRawFrame : SensorFrame := { canonicalRawSensorFrame with monoS
+   | .error (.seqOverflowWraparound 7 s) => s == maxSensorMonoSeq | _ => false
+ #guard match stepSensorSealer ⟨[(7, maxSensorMonoSeq - 1)], []⟩ maxSeqRawFrame with
+   | .error (.seqOverflowWraparound 7 s) => s == maxSensorMonoSeq | _ => false
+-private def maxSeqQuery : EpiphanyFrameQuery :=
++private def maxSeqQuery : EpiphanyFrameQuery demoWorld "alice" :=
+   let red := redactSensorFrame maxSeqRawFrame
+   { canonicalFrameQuery with
+     prevMonoSeq? := none
+diff --git a/lean/tests/metasystem/FfiTruthfulnessTest.lean b/lean/tests/metasystem/FfiTruthfulnessTest.lean
+index 9d130fcd..bb9cdc88 100644
+--- a/lean/tests/metasystem/FfiTruthfulnessTest.lean
++++ b/lean/tests/metasystem/FfiTruthfulnessTest.lean
+@@ -17,6 +17,7 @@ Verifies that:
+ public import Obend.FFI.Bridge
+ public import Obend.Tactic.Tooth
+ import all Obend.FFI.Bridge
++import all Obend.Vault.Hyperedge
+ 
+ @[expose] public section
+ 
+diff --git a/lean/Obend/Vault/IncrementalJudge.lean b/lean/Obend/Vault/IncrementalJudge.lean
+new file mode 100644
+index 00000000..57326c06
+--- /dev/null
++++ b/lean/Obend/Vault/IncrementalJudge.lean
+@@ -0,0 +1,248 @@
++module
++public import Obend.Vault.Store
++import all Obend.Vault.Store
++public import Obend.Doc.Patch
++public import Obend.Spec.Law
++public section
++namespace Obend.Vault.IncrementalJudge
++open Obend.Core.Data (Data)
++open Obend.Doc
++
++abbrev Tip := List (String × Data)
++abbrev Slots := List (String × Option Data)
++abbrev RemoteLaw := String × Laws × Option Data
++
++/-- The external operands of the four link-law loops, in first-refusal order.
++The page, row, actor and request operands belong to the indexed Prepared itself. -/
++structure Reads where
++  mine : Slots
++  incoming : List (Option RemoteLaw)
++  mineBy : Slots
++  outgoing : List (Option RemoteLaw)
++
++instance : DecidableEq Reads := fun a b =>
++  letI : DecidableEq Slots := inferInstance
++  letI : DecidableEq RemoteLaw := inferInstance
++  letI : DecidableEq (List (Option RemoteLaw)) := inferInstance
++  decidable_of_iff
++  (a.mine = b.mine ∧ a.incoming = b.incoming ∧ a.mineBy = b.mineBy ∧ a.outgoing = b.outgoing)
++  ⟨fun ⟨a₁,a₂,a₃,a₄⟩ => by cases a; cases b; congr, fun h => h ▸ ⟨rfl,rfl,rfl,rfl⟩⟩
++
++private def slots (world : VaultStore) (names : List String) : Slots :=
++  names.map fun c => (c, world c)
++
++private def incomingLaw (es : List Entry) (world : VaultStore) (pr : Prepared) (e : Entry) :
++    Option RemoteLaw :=
++  if e.name != pr.p.name && (citesPage e.graph pr.p.id && (linkTargets e.graph).contains pr.p.id) then
++    match lawsFor es e.name e.graph with
++    | .ok laws => if (linkLaws laws).isEmpty then none else some (e.name, laws, world pr.p.name)
++    | .error _ => none
++  else none
++
++private def outgoingLaw (es res : List Entry) (world : VaultStore) (pr : Prepared) (over : Tip)
++    (x : String) : Option RemoteLaw :=
++  if x != pr.p.name then
++    match es.find? (·.name == x) with
++    | some e =>
++      match lawsFor es e.name e.graph with
++      | .ok laws =>
++        if (byLaws laws).isEmpty then none else
++        let gx := if over.isEmpty then e.graph else ((res.find? (·.name == x)).map (·.graph)).getD e.graph
++        let listed := if (linkTargets gx).contains pr.p.id then [pr.p.name] else []
++        some (e.name, laws, listedStore world listed pr.p.name)
++      | .error _ => none
++    | none => none
++  else none
++
++def observe (es res : List Entry) (pr : Prepared) (over : Tip) (bucket : List Entry) : Reads :=
++  let world := (pr.queryContext es res over).store
++  let cited := citedNames res pr.G'
++  let mine := if (linkLaws pr.laws).isEmpty then [] else slots world cited
++  let mineBy := if (byLaws pr.laws).isEmpty then [] else
++    let listed := (linkTargets pr.G').filterMap fun q => (es.find? (·.id == q)).map (·.name)
++    slots (listedStore world listed) (pr.linkers bucket)
++  ⟨mine, bucket.map (incomingLaw es world pr), mineBy, cited.map (outgoingLaw es res world pr over)⟩
++
++private def checkSlots (pkg : String) (laws : List (String × Obend.Spec.Law.LawExpr)) (rq : Data) :
++    Slots → Option LinkRefusal
++  | [] => none
++  | (c, d) :: rest =>
++    match judgeLinksIn (fun _ => d) pkg laws rq [c] with
++    | some r => some r
++    | none => checkSlots pkg laws rq rest
++
++private theorem checkSlots_eq (world : VaultStore) (pkg : String) (laws) (rq : Data) (cells) :
++    checkSlots pkg laws rq (slots world cells) = judgeLinksIn world pkg laws rq cells := by
++  induction cells with
++  | nil => rfl
++  | cons c cs ih =>
++    simp only [slots, List.map_cons, checkSlots, judgeLinksIn] at *
++    cases world c with
++    | none => rfl
++    | some d => simp only; cases (linkCall pkg laws d rq).verdict <;> first | exact ih | rfl
++
++private def checkIncoming (pr : Prepared) : Option RemoteLaw → Except String Unit
++  | none => .ok ()
++  | some (name, laws, d) => do
++    if let some r := judgeLinksIn (fun _ => d) name (linkLaws laws) pr.rq [pr.p.name] then
++      throw (backlinkRefusalText name pr.p.name laws r pr.facts pr.n ((scalarFields (settled pr.G')).map (·.1)))
++
++private def checkOutgoing (pr : Prepared) : Option RemoteLaw → Except String Unit
++  | none => .ok ()
++  | some (name, laws, d) => do
++    if let some r := judgeLinksIn (fun _ => d) name (byLaws laws) pr.rq [pr.p.name] then
++      throw (byRefusalText pr.p.name name laws r pr.facts)
++
++private theorem checkIncoming_eq (es : List Entry) (world : VaultStore) (pr : Prepared) (bucket : List Entry) :
++    (do for slot in bucket.map (incomingLaw es world pr) do checkIncoming pr slot) =
++      judgeOtherLinks es world pr bucket := by
++  simp only [List.forIn_map, judgeOtherLinks]
++  congr 2
++  funext e acc
++  unfold incomingLaw
++  split
++  · cases lawsFor es e.name e.graph with
++    | error _ => rfl
++    | ok laws =>
++      simp only
++      split
++      · rfl
++      · simp only [checkIncoming, judgeLinksIn]
++        split <;> (try simp_all only) <;> rfl
++  · rfl
++
++private theorem checkOutgoing_eq (es res : List Entry) (world : VaultStore) (pr : Prepared) (over : Tip)
++    (cited : List String) :
++    (do for slot in cited.map (outgoingLaw es res world pr over) do checkOutgoing pr slot) =
++      judgeOutgoingLinks es res world pr over cited := by
++  simp only [List.forIn_map, judgeOutgoingLinks]
++  congr 2
++  funext x acc
++  unfold outgoingLaw
++  split
++  · cases es.find? (·.name == x) with
++    | none => rfl
++    | some e =>
++      simp only
++      cases lawsFor es e.name e.graph with
++      | error _ => rfl
++      | ok laws =>
++        simp only
++        split
++        · rfl
++        · simp only [checkOutgoing, judgeLinksIn]
++          split <;> (try simp_all only) <;> rfl
++  · rfl
++
++private theorem ownSlots (world : VaultStore) (pkg : String) (laws : List (String × Obend.Spec.Law.LawExpr))
++    (rq : Data) (cells : List String) :
++    (if laws.isEmpty then none else judgeLinksIn world pkg laws rq cells) =
++      checkSlots pkg laws rq (if laws.isEmpty then [] else slots world cells) := by
++  split
++  · rfl
++  · exact (checkSlots_eq ..).symm
++
++
++/-- Reuse depends on the ordered observations. A change to some other cell in
++the overlay, or in either store, cannot change even the refusal text. -/
++theorem judgePreparedFrom_frame {es res es' res' : List Entry} {pr : Prepared}
++    {over over' : Tip} {bucket bucket' : List Entry}
++    (same : observe es res pr over bucket = observe es' res' pr over' bucket') :
++    judgePreparedFrom es res pr over bucket = judgePreparedFrom es' res' pr over' bucket' := by
++  have hm := congrArg Reads.mine same
++  have hi := congrArg Reads.incoming same
++  have hb := congrArg Reads.mineBy same
++  have ho := congrArg Reads.outgoing same
++  simp only [observe] at hm hi hb ho
++  unfold judgePreparedFrom
++  have outEq := congrArg (fun xs : List (Option RemoteLaw) => (do
++    for slot in xs do checkOutgoing pr slot : Except String Unit)) ho
++  simp only [checkOutgoing_eq] at outEq
++  simp only [← checkIncoming_eq, ownSlots, hm, hi, hb, outEq]
++
++/-- The frame condition against the original scan, for independently resolved old and new tips. -/
++theorem judgePrepared_frame {es res es' res' : List Entry} {pr : Prepared} {over over' : Tip}
++    (same : observe es res pr over (Index.bucket (entryLinkIndex es) pr.p.id) =
++      observe es' res' pr over' (Index.bucket (entryLinkIndex es') pr.p.id)) :
++    judgePrepared es res pr over = judgePrepared es' res' pr over' := by
++  simpa only [entryLinkIndex_eq_scan, judgePreparedFrom_filter] using judgePreparedFrom_frame same
++
++/-- Only a successful execution supplies this evidence. It is erased by the compiler.
++Indexing by the exact Prepared also pins its laws, graphs, actor, request and environment. -/
++structure CachedJudgment (pr : Prepared) where
++  reads : Reads
++  accepted : ∀ es res over bucket, observe es res pr over bucket = reads →
++    judgePreparedFrom es res pr over bucket = .ok ()
++
++structure Slot where
++  prepared : Prepared
++  previous : Option (CachedJudgment prepared) := none
++
++private def checkFresh (es res : List Entry) (over : Tip) (pr : Prepared) (bucket : List Entry) :
++    Except String (CachedJudgment pr) :=
++  match h : judgePreparedFrom es res pr over bucket with
++  | .error msg => .error msg
++  | .ok () => .ok ⟨observe es res pr over bucket, fun _ _ _ _ eqReads =>
++      (judgePreparedFrom_frame eqReads).trans h⟩
++
++private def validate (es res : List Entry) (over : Tip) (slot : Slot) (bucket : List Entry) :
++    Nat × Except String (CachedJudgment slot.prepared) :=
++  match slot.previous with
++  | some cache =>
++    if observe es res slot.prepared over bucket = cache.reads then (0, .ok cache)
++    else (1, checkFresh es res over slot.prepared bucket)
++  | none => (1, checkFresh es res over slot.prepared bucket)
++
++private theorem validate_eq (es res : List Entry) (over : Tip) (slot : Slot) (bucket : List Entry) :
++    ((validate es res over slot bucket).2.map fun _ => ()) =
++      judgePreparedFrom es res slot.prepared over bucket := by
++  unfold validate
++  cases slot.previous with
++  | none => simp only [checkFresh]; split <;> rename_i h <;> exact h.symm
++  | some cache =>
++    dsimp only
++    split
++    · rename_i eqReads
++      exact (cache.accepted _ _ _ _ eqReads).symm
++    · simp only [checkFresh]; split <;> rename_i h <;> exact h.symm
++
++/-- The call count includes a failing judgment and excludes the unvisited suffix. Successful
++batches return their refreshed slots for the next tip. -/
++private def walk (es res : List Entry) (over : Tip) (index : Index.Buckets PageId Entry) :
++    List Slot → Nat × Except String (List Slot)
++  | [] => (0, .ok [])
++  | slot :: rest =>
++    let (calls, result) := validate es res over slot (Index.bucket index slot.prepared.p.id)
++    match result with
++    | .error why => (calls, .error ("at " ++ slot.prepared.p.name ++ ": " ++ why))
++    | .ok cache =>
++      let (later, tailResult) := walk es res over index rest
++      (calls + later, tailResult.map (⟨slot.prepared, some cache⟩ :: ·))
++
++def refresh (es res : List Entry) (over : Tip) (slots : List Slot) :=
++  walk es res over (entryLinkIndex es) slots
++
++def judgeIncremental (es res : List Entry) (over : Tip) (slots : List Slot) : Except String Unit :=
++  (refresh es res over slots).2.map fun _ => ()
++
++theorem judgeIncremental_eq_judgeAll (es res : List Entry) (over : Tip) (slots : List Slot) :
++    judgeIncremental es res over slots = judgeAll es res over (slots.map Slot.prepared) := by
++  unfold judgeIncremental refresh
++  induction slots with
++  | nil => rfl
++  | cons slot rest ih =>
++    simp only [List.map_cons, judgeAll, walk]
++    generalize hv : validate es res over slot (Index.bucket (entryLinkIndex es) slot.prepared.p.id) = v
++    obtain ⟨calls, result⟩ := v
++    have agree := validate_eq es res over slot (Index.bucket (entryLinkIndex es) slot.prepared.p.id)
++    rw [hv, entryLinkIndex_eq_scan, judgePreparedFrom_filter] at agree
++    rw [← agree]
++    cases result with
++    | error => rfl
++    | ok cache =>
++      dsimp only
++      generalize ht : walk es res over (entryLinkIndex es) rest = t at ih ⊢
++      obtain ⟨later, tail⟩ := t
++      cases tail <;> exact ih
++
++end Obend.Vault.IncrementalJudge
+diff --git a/lean/tests/metasystem/WorkbookReplayTest.lean b/lean/tests/metasystem/WorkbookReplayTest.lean
+new file mode 100644
+index 00000000..7e857b41
+--- /dev/null
++++ b/lean/tests/metasystem/WorkbookReplayTest.lean
+@@ -0,0 +1,57 @@
++import Obend.FFI.Bridge
++import Obend.Tactic.Tooth
++
++open Obend.FFI Obend.Vault Obend.Doc.WorkbookEngine
++
++private def initReq := r#"{"op":"init","title":"Flight","sections":[{"sectionKey":"Notes","markdown":"old"}],"cells":[{"id":1,"cellKey":"mesh","kind":"feecSimplicialFem","fields":{"polynomialOrder":2},"literalValue":2}]}"#.toUTF8
++private def editReq := r#"{"op":"editCell","targetId":1,"literalValue":3}"#.toUTF8
++private def secReq := r#"{"op":"editSection","sectionKey":"Notes","markdown":"new"}"#.toUTF8
++private def scrubReq := r#"{"cellKey":"mesh","fieldName":"polynomialOrder","newValue":5}"#.toUTF8
++private def cmds : List (WorkbookCommand × ByteArray) := [(.step, initReq), (.step, editReq), (.step, secReq), (.scrub, scrubReq)]
++
++private def expected : IO Workbook := cmds.foldlM (fun wb (cmd, req) => do
++  match cmd.apply wb req with
++  | .ok (next, _) => return next
++  | .error (_, msg) => throw (IO.userError msg)) defaultSessionWorkbook
++
++private def checkState (world : Replay.World) : IO Unit := do
++  let wb ← IO.ofExcept (workbookFromWorld world)
++  unless wb == (← expected) && wb.sections.map (·.markdown) == ["new"] &&
++      wb.cells.map (·.result.values) == [[5]] do
++    throw (IO.userError "wrong reconstructed workbook")
++
++def main (args : List String) : IO Unit := do
++  let [mode, path] := args | throw (IO.userError "expected write|read and log path")
++  if mode == "write" then
++    let mut s := SessionState.empty
++    for (cmd, req) in cmds do
++      let (next, out, code) := match cmd with
++        | .step => workbookStepJsonCore s req
++        | .scrub => workbookScrubCellJsonCore s req
++      unless code == 0 && !out.isEmpty && next.replaySession.log.length == s.replaySession.log.length + 1 do
++        throw (IO.userError s!"workbook commit failed: {next.lastError}")
++      s := next
++    checkState s.world
++    let bad := workbookScrubCellJsonCore s r#"{"cellKey":"mesh","fieldName":"nonexistent","newValue":7}"#.toUTF8
++    let view := workbookStepJsonCore s r#"{"op":"exportRedacted","clearances":[]}"#.toUTF8
++    unless bad.2.2 != 0 && view.2.2 == 0 && view.1.replaySession.log.length == 4 &&
++        bad.1.replaySession.log.length == 4 && s.committedRoots.isEmpty do
++      throw (IO.userError "refusal, export or receipt-root contract failed")
++    let bytes := Log.encodeAllExec Replay.logHash s.replaySession.log
++    IO.FS.writeBinFile path bytes
++    IO.println s!"WORKBOOK records={s.replaySession.log.length} payload_bytes={s.replaySession.log.map (·.payload.length)} disk_bytes={bytes.size}"
++  else if mode == "read" then
++    let bytes ← IO.FS.readBinFile path
++    let r := Log.recover Replay.logHash Replay.deployed Replay.genesis bytes.data.toList
++    unless r.count == 4 && r.tail.isEmpty && r.why.isNone do
++      throw (IO.userError "incomplete record stream")
++    checkState r.world
++    IO.println "WORKBOOK fresh-process recovery matched all fields, pins and receipts"
++  else throw (IO.userError "unknown mode")
++
++#print axioms runWorkbook_replays_edit
++#print axioms commitWorkbook_replays_edit
++#print axioms workbookStepJsonCore_preserves_reachable
++#print axioms workbookScrubCellJsonCore_preserves_reachable
++#tooth commitWorkbook_replays_edit by
++  mutation commitWorkbook := fun s _ _ _ out => (s, out, 0)
+diff --git a/lean/tests/vault/IncrementalJudgeBench.lean b/lean/tests/vault/IncrementalJudgeBench.lean
+new file mode 100644
+index 00000000..58036332
+--- /dev/null
++++ b/lean/tests/vault/IncrementalJudgeBench.lean
+@@ -0,0 +1,69 @@
++import Obend.Vault.IncrementalJudge
++import Obend.Tactic.Tooth
++
++open Obend.Vault Obend.Vault.IncrementalJudge Obend.Doc Obend.Core.Data
++
++private def plain (md : String) : Graph := {atoms := [(1, .text md)], edges := [(0, 1)]}
++private def link (md name : String) (id : PageId) : Graph :=
++  {atoms := [(1, .text md), (2, .cite name ⟨id, .identity, 0, [], .pinned⟩)], edges := [(0, 1), (1, 2)]}
++
++private def makeEntry (n i : Nat) : Entry :=
++  let header := "---\namount: 4\nlaw own: new.amount <= 100\n"
++  let g := if i + 1 == n then link (header ++ "law cap: linked.balance <= 100\n---\n") "target" (n + 1)
++    else plain (header ++ "---\n")
++  ⟨"p" ++ toString i, i + 1, g, 0⟩
++
++private def makeSlot (es : List Entry) (e : Entry) : Except String Slot := do
++  let p : Page := ⟨e.name, e.id, [], none, [], none, none⟩
++  let pr ← prepareWrite es p e.graph [] .owner 1
++  return ⟨pr, none⟩
++
++private def tip (balance : Nat) : Tip := [("target", .record [("balance", .natural balance)])]
++
++def main (args : List String) : IO Unit := do
++  let n := (args.head? >>= String.toNat?).getD 500
++  let entries := (List.range n).map (makeEntry n)
++  let es := ⟨"target", n+1, plain "---\nbalance: 2\n---\n", 0⟩ :: entries
++  let slots ← IO.ofExcept (entries.mapM (makeSlot es))
++  let (cold, cached) := refresh es es (tip 2) slots
++  let warmed ← IO.ofExcept cached
++  unless cold == n do throw (IO.userError "cold call count")
++  let batch := slots.map Slot.prepared
++  for balance in [3, 101] do
++    let over := tip balance
++    let start ← IO.monoMsNow
++    let baseline := judgeAllIndexed es es over batch
++    let mid ← IO.monoMsNow
++    let (calls, result) := refresh es es over warmed
++    let stop ← IO.monoMsNow
++    unless calls == 1 && result.toBool == (balance ≤ 100) do
++      throw (IO.userError s!"unexpected calls or verdict: {calls}, {result.toBool}")
++    match baseline, result with
++    | .ok (), .ok _ => pure ()
++    | .error a, .error b => unless a == b do throw (IO.userError "first-refusal mismatch")
++    | _, _ => throw (IO.userError "verdict mismatch")
++    IO.println s!"BENCH n={n} balance={balance} cold_calls={cold} indexed_calls={n} refreshed_calls={calls} indexed_ms={mid-start} refreshed_ms={stop-mid}"
++  -- Neither an unrelated overlay nor a shadowed second binding changes an effective read.
++  let shadowed := [("unrelated", Data.natural 42)] ++ tip 2 ++ tip 101
++  let (cleanCalls, clean) := refresh es es shadowed warmed
++  unless cleanCalls == 0 && clean.toBool do
++    throw (IO.userError "unchanged reads caused a judgment or a refusal")
++  IO.println s!"BENCH n={n} unchanged_effective_reads_calls={cleanCalls}"
++
++  -- The changed world adds a law which reads the first writer. Its own prepared inputs and tip are identical.
++  let added := link "---\nlaw zero: linked.amount <= 0\n---\n" "p0" 1
++  let es' := ⟨"new-limiter", n+2, added, 0⟩ :: es
++  let (calls, refused) := refresh es' es' (tip 2) warmed
++  unless calls == 1 && !refused.toBool do throw (IO.userError "new incoming bucket failed to invalidate")
++
++  -- Identity resolution still succeeds in res even after the corresponding state disappears from es.
++  let (missCalls, miss) := refresh entries es [] warmed
++  unless missCalls == 1 && !miss.toBool do throw (IO.userError "present-to-absent pin failed to invalidate")
++
++#print axioms judgePrepared_frame
++#tooth judgePrepared_frame by
++  mutation observe := fun _ _ _ _ _ => ⟨[], [], [], []⟩
++
++#print axioms judgeIncremental_eq_judgeAll
++#tooth judgeIncremental_eq_judgeAll by
++  mutation judgeIncremental := fun _ _ _ _ => .ok ()

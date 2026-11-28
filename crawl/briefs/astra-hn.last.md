@@ -1,0 +1,5 @@
+[**Someday machines**](/Users/ember/ember/expansive-crawl-2026-11-27/12-astra-hn.md) collects **70 finds** from 53 Hacker News discussions and six Twitter threads. Each has a dated quotation, a proposed object, a way to test it, and a reason to care if it works. The catalogue closes with the ten I’d attempt and twelve trails for the next hunter.
+
+My first pick is **the Foundation archaeology game**. Simulate ten thousand years of human dispersal, erase the chronicle, and give two independent teams the surviving calendars, ores, sound changes, and lullabies. See whether they can find Earth. Better still, see whether they can identify the point where the evidence stops distinguishing two plausible histories.
+
+Two others I’d take seriously are **Red Plenty**, where a ministry can refuse to join the Soviet planning network for reasons that make sense from inside that ministry, and **a constructor with a childhood**, where a self-reproducing machine lives on a finite patch of land long enough for a grandchild to be built from a grandparent.
