@@ -16,3 +16,11 @@ equations; `~/dev/obend/lean/Obend/Geometry/` has discrete exterior calculus but
 **First hard problem:** deciding what counts as the theory. Egan derives by analogy from Lorentzian physics
 with signs changed; the formal object is "the same Lagrangian with a positive-definite metric", and each
 chapter is then a theorem, a counterexample, or a place where the analogy needs an extra choice.
+
+**Added from the Carbon reader (`promising/03-carbon-sf.md`, item 6; unverified until checked against Egan's
+pages):** in `03/Waves.html` the Riemannian scalar wave equation is elliptic (all second derivatives the same
+sign, plus a mass term), so plane waves have real frequency only for wavenumber |k| ≤ ω_m and the initial-value
+problem is ill-posed above it. In `07/QMExtra.html` Egan quantises the free field on that band-limited ball
+and sets nonlinear evolution aside. The sharp question: when two in-band modes interact through a bilinear
+current, their sum can leave the ball. Does the interacting theory have a well-posed band-projected evolution,
+or does it exist only as a four-dimensional boundary-value problem? Start in 1+1 dimensions.
