@@ -514,3 +514,187 @@ terrain matching, and signals of opportunity (broadcast TV, LEO constellations, 
 - What it opens: navigation on Mars and the Moon (where the same anomaly-map approach applies); submarine
   and underground navigation; a planet-scale geophysical survey as a side effect of everyone navigating.
 
+## 20. Refitting the Palaeolithic: reassemble every knapped nodule, and recover the knapper's sequence
+
+When flakes from a site refit onto their core, archaeologists can read the order of blows, the knapper's
+plan, the site's integrity and who moved what. Refitting is done by hand on tables over months. Frank
+Hamilton Cushing's 19th-century experimental archaeology established the complementary programme: what can a
+given toolkit make at all.
+
+- Source: `sci.archaeology::1f63035c-abd5-463a-bef8-30db00ec07a9@d1g2000hsg.googlegroups.com`, 2008-04-07
+  (35,000-year-old Western Australian site): "The most significant artefacts we found are a core (piece of
+  stone) and two flakes (from it) at the site layer dated to 35,000 years ago ... The reason these are
+  significant is because the flakes refit onto the core. This demonstrates the way early Aboriginal peoples
+  manufactured stone artefacts." And `sci.archaeology::10b54v4ctko00fc@corp.supernews.com`, 2004-05-25, on
+  Cushing: "he had never seen or heard of an Indian object in copper which he could not reproduce from native
+  copper with primitive tools and methods."
+- Why not then: a site has tens of thousands of flakes; matching ventral to dorsal scars is a 3D jigsaw with
+  eroded edges; fracture mechanics of flint (Hertzian cones, bending initiations) were not simulated.
+- What changed: photogrammetry and structured-light scanning are cheap per object; 3D shape matching on
+  GPUs; brittle-fracture simulation (peridynamics, phase-field fracture) reproduces conchoidal flaking.
+- A real crack: scan an entire assemblage, solve the global refitting problem (a constraint search over
+  scar-surface complementarity, raw material and spatial provenance), and then solve the inverse knapping
+  problem: the blow sequence, platform preparation and force vectors that produce the refitted volume, under a
+  fracture simulator. The object is a digital reduction sequence for each nodule: a replayable record of what
+  a person did 35,000 years ago. It works when the refits it proposes physically fit, and when its simulated
+  blow sequences, executed by a modern knapper or a robot arm on matched flint, produce flakes of the predicted
+  shape.
+- What it opens: cognitive archaeology with data (planning depth, handedness, skill transmission across
+  sites); the same pipeline for pottery sherds, frescoes (Thera, already begun), and the Forma Urbis Romae.
+
+## 21. Morphogenesis as a compiler: from a gene network to a wing pattern, and back
+
+Turing (1952) and Murray (1981) gave reaction-diffusion as the mechanism for spots and stripes. Developmental
+biologists found the butterfly eyespot genes (Distal-less, Notch) a little later. Nobody can yet take a
+measured gene network and compute the adult pattern, or take a desired pattern and compute the edits.
+
+- Source: `sci.bio.misc::692q8p$fcp$1@alexander.INS.CWRU.Edu`, 1998-01-08, "morphogenesis and differential
+  equations": citing "J. D. Murray, "On pattern formation mechanisms for lepidopteran wing patterns and
+  mammalian coat markings" ... The paper builds on reaction-diffusion mechanisms/equations proposed by Alan
+  Turing ... To the best of my knowledge (which is a little old), the proposed mechanism has not actually been
+  observed in biological systems." And `sci.bio.entomology.lepidoptera::rYkNU-0eVucJ`, 2000-02-28, on
+  eyespot genes: "Everything looks very fixed and conserved to a certain step, and then there's a little
+  riot".
+- Why not then: parameters of a real gene network are unknown, growth deforms the domain while the pattern
+  forms, and the inverse problem (pattern to parameters) is ill-posed without many perturbation experiments.
+- What changed: single-cell spatial transcriptomics measures the network state across a developing wing;
+  CRISPR in butterflies (Bicyclus, Heliconius) gives perturbations at scale; differentiable PDE solvers on
+  growing domains can fit parameters to time-lapse.
+- A real crack: a growing-domain reaction-diffusion-plus-gene-regulation simulator fitted to spatial
+  expression atlases of a developing Heliconius wing, inverted to give "which edit produces this pattern",
+  then tested by making the edit. The object is a forward and inverse model of one organ's patterning. It
+  works when a predicted CRISPR edit yields the predicted new pattern in the adult.
+- What it opens: designed morphology in organoids and plants; a quantitative theory of why some patterns are
+  evolvable and others never appear (the riot is a phase diagram).
+
+## 22. Bios-3 and Biosphere 2, done right: a materially closed ecological life-support system
+
+Krasnoyarsk's Bios-3 kept three people alive for six months on recycled air, water and partly recycled food
+(1972 on). Biosphere 2 (1991) ran out of oxygen because concrete absorbed CO2 nobody had modelled. No one has
+closed the loop since.
+
+- Source: `alt.fishing::6457@blue.cis.pitt.edu` (cross-posted to rec.railroad), 1993-11-09: "The unique module
+  Bios-3, a closed ecological system, is located in Krasnoyarsk, at the Institute of Biophysics. This closed
+  ecological system supported three people for six months." And `sci.bio.ecology::bynZ2qjpuPwJ`, 1997-09-08
+  (Dan Fiscus, ecology): "When we can run a Biosphere II, develop systems that use renewable energy AND have
+  closed resource loops, colonize another planet (sustainably) ... we can talk about exchange value of
+  ecosystems." From inside Biosphere 2 (`sci.space::tYQ9PHDEQrYJ`, 1992-12-27), a crew member's updates on why
+  it ran on ambient light.
+- Why not then: an ecosystem's element budget (C, N, P, S, trace metals) across soil microbes, plants,
+  humans and materials was not measurable in real time, and nobody had a model good enough to predict the
+  Biosphere 2 oxygen loss before it happened.
+- What changed: metagenomic monitoring of soil and water communities; cheap online gas and isotope
+  analysers; flux-balance models of microbial communities; the MELiSSA programme's compartment data.
+- A real crack: a full mass-balance model of a sealed habitat (every element, every compartment, including
+  the building materials), updated continuously from sensors, used both to design the system and to steer it.
+  The object is a sealed facility (begin with a few cubic metres and a crop, not people) that runs for a year
+  with element budgets closed to stated tolerances and every drift predicted before it is measured. It works
+  when the model forecasts the next month's oxygen and nitrogen trajectories within its bands.
+- What it opens: long-duration space habitats; a laboratory for Earth-system ecology at a scale where
+  everything can be counted.
+
+## 23. Weave and knit compilers: from an image or a 3D shape to a loom or machine program, and back
+
+Weavers have wanted to weave Jacquard paisleys at home since computers met looms; machine knitters program
+patterns by hand. The deep version is bidirectional: a 3D garment shape to a knitting program (CMU's work
+began this), and a photograph of an old cloth to its weave draft and yarn specification.
+
+- Source: `comp.periphs::0D85a96x12QJ`, 1987-10-23, "Computer Controlled Looms", after listing the specs
+  of 16 to 20 harness computer looms: "Oh well, so much for the dream of weaving at home some of the complex
+  Jacquard paisleys I have seen." And `comp.periphs::EX88ACJMm0MJ`, 1987-09-04: "I would like any leads to: a
+  computer controlled multi-color embroidery system, a knitting machine or a multi-harness loom ... (Just
+  imagine it, you tell Word to print," [and get cloth].
+- Why not then: a weave or knit structure is a topological object (yarn paths with crossings) whose physical
+  appearance depends on yarn mechanics; inverse design from an image was unthinkable, and loom control was
+  proprietary.
+- What changed: yarn-level cloth simulation (Kaldor and colleagues) on GPUs; knit structures formalised as
+  stitch meshes and compiled to machine instructions (McCann's knitout); X-ray micro-CT of fabric shows
+  every yarn path.
+- A real crack: a typed intermediate representation for interlaced structures (weave, knit, braid, lace,
+  sprang), a compiler to industrial knitting and Jacquard machines, and an inverse pipeline from micro-CT or
+  photographs of historical textiles to the IR. The object reproduces museum textiles (a Coptic tapestry, a
+  Shetland lace shawl) as machine programs. It works when the reproduced cloth's yarn paths match the CT of
+  the original.
+- What it opens: textiles as a fabrication medium for 3D shapes (seamless knitted structures, medical
+  braids); recovery of lost textile techniques from fragments.
+
+## 24. The portolan problem: geodetic forensics on charts that are too good
+
+Thirteenth- and fourteenth-century portolan charts of the Mediterranean and Black Sea have coastline
+accuracy that historians struggle to explain from compass and dead reckoning. Roel Nicolai's 2014 thesis
+argued, from a geodetic analysis, that the charts encode a map projection and accuracy beyond any medieval
+method. The question is open and mostly unanalysed by modern geodesy.
+
+- Source: `sci.skeptic::PZHSM0UKBEsJ`, 1993-07-14: "High Medieval portolan charts, though quite accurate, are
+  all local charts, showing very detailed information about the coasts but little information on their larger
+  context." And `sci.archaeology::39FDA573.131FD3BA@mailbox.bellatlantic.net`, 2000-10-30, the standard
+  explanation: "Eventually the averaging of the reports would give a pretty good picture. The old portolan
+  maps are a good example. These used the magnetic compass and wind directions as the locators of features."
+- Why not then: answering it needs every surviving chart digitised at high resolution, thousands of control
+  points matched to modern coastlines, and a forward model of what the "averaging of reports" process would
+  actually produce under the 13th-century magnetic declination field and sailing practice.
+- What changed: the charts are digitised by their libraries; geomagnetic field models reach back to that
+  era (archaeomagnetic models such as CALS); Monte Carlo voyage simulation with historical winds is cheap.
+- A real crack: two models, compared quantitatively. First, a generative model of medieval chart-making
+  (compass bearings with the era's declination, estimated distances, the known sailing routes, averaging and
+  copying with error) that produces synthetic charts. Second, a geodetic fit of each real chart (projection,
+  scale variation, local distortions). The question becomes whether real charts sit inside the distribution
+  the medieval process can produce. The object is a quantitative history of how the charts were made, with a
+  copying stemma for the whole corpus (which chart descends from which, by shared distortions).
+- What it opens: the same stemmatics-by-distortion for any copied artefact (maps, star catalogues,
+  manuscripts); a reconstruction of medieval magnetic declination from the charts themselves.
+
+## 25. Organ banking: vitrify a human kidney, rewarm it, transplant it
+
+Greg Fahy's vitrification programme (glass instead of ice) has been one technical step from banked organs
+since the 1980s. Rabbit kidneys have been vitrified and transplanted with function. Human-scale organs fail on
+cryoprotectant toxicity and on cracking and devitrification during rewarming.
+
+- Source: `sci.cryonics::cFcsnm7pcjcJ`, 1994-09-04, "brain cryopreservation costs": "we understand them well
+  enough to know that one likely way to avoid cryoinjury is to avoid freezing by vitrifying. So, the
+  operational question becomes how close are we to vitrification of a kidney? What are the obstacles in the
+  way of success? How much did it cost to get this far? How much will it cost to go the rest of the way for a
+  kidney?" And Bob Ettinger's reply as quoted in `sci.cryonics::ktwATTCIal0J`, 1994-09-07: "Until whole
+  kidneys have actually BEEN processed in the proposed way and proven viable,".
+- Why not then: toxicity of cryoprotectant cocktails is combinatorial and poorly understood; heat transfer
+  through a large organ during cooling and rewarming causes thermal stress cracking; uniform rapid rewarming
+  was impossible until nanowarming (magnetic nanoparticles heated by RF, Bischof group, 2017 on).
+- What changed: nanowarming; high-throughput toxicity assays; molecular dynamics of cryoprotectant mixtures
+  (glass transition, ice nucleation suppression) on GPUs; perfusion machines that already keep human
+  kidneys alive outside the body for days.
+- A real crack: a coupled design loop: cocktail chemistry optimised against measured toxicity kinetics and
+  simulated glass-forming ability; a thermo-mechanical FEM of the whole organ through the cooling and
+  nanowarming cycle predicting cracking; a perfusion protocol computed to keep every voxel below its toxicity
+  and stress budgets. The object is a protocol plus a banked pig kidney that functions after transplant. It
+  works by the only measure that matters: creatinine clearance after months in the bank.
+- What it opens: organ banks (matching instead of racing the clock), the end of transplant waiting lists as a
+  logistics problem, banked tissue for regenerative medicine, and the first rigorous engineering of the
+  cryonics question that the list was really asking.
+
+## 26. The 30-neuron circuit, understood all the way down
+
+The crustacean stomatogastric ganglion (STG): about 30 identified neurons, every connection mapped,
+producing two rhythms. Eve Marder's lab showed that many very different parameter sets give the same rhythm
+(degeneracy), and that the circuit stays robust across temperature. A full account of its parameter space
+still does not exist.
+
+- Source: `comp.ai.neural-nets::0xYm3Uz6N4UJ`, 1987-10-14 (William H. Calvin, neurobiologist): "we are taking
+  collections of neurons called ganglia, such as the 30-cell crustacean stomatogastric ganglion, and getting
+  to know each of their neurons as an individual, mapping the synaptic connections between neurons, and so
+  beginning to understand how circuit properties emerge ... The lobster ganglion produces two entirely
+  different rhythms".
+- Why not then: each neuron has a dozen conductances, so the circuit has hundreds of parameters; mapping the
+  set of parameters that produces a rhythm is a high-dimensional region-finding problem, and the 1990s could
+  sample only small grids (Prinz's 2004 database had 20 million networks of three cells).
+- What changed: GPUs integrate millions of conductance-based networks per hour; reachability and
+  bifurcation-tracking tools can characterise regions rather than sample points; validated numerics can
+  give guaranteed enclosures of periodic orbits.
+- A real crack: a complete atlas of the STG model's parameter space: the region producing the pyloric
+  rhythm, its topology (connected? how many components?), its boundaries as bifurcation surfaces, and its
+  behaviour under temperature, with rigorous enclosures for the periodic orbits at sampled points. The
+  object answers "is this circuit's robustness a property of a connected region, and how does
+  neuromodulation move it". It works when predictions of which parameter perturbations crash the rhythm match
+  dynamic-clamp experiments in a real crab ganglion.
+- What it opens: a theory of degeneracy that applies to every nervous system; a method for asking the same
+  question of larger connectomes once their single-cell parameters are measured.
+

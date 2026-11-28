@@ -2,7 +2,26 @@
 
 Read-only investigation of `/Users/ember/dev/breadstuffs` at `origin/main` = `83908efd` (2026-11-15). Local `main` is 1 commit ahead and 39 behind; everything below was read with `git show origin/main:<path>`, and every line number is a line number in that ref. Paths are relative to the repository root unless they start with `/`. Nothing was built or run.
 
-<<LEAD>>
+## What the earlier reader got wrong
+
+The earlier reader searched obend, found little, and reported that the repositories disagree with ember's account. Ember's account is accurate, on three counts.
+
+1. **It is in breadstuffs, as ember said.** All three axes are here: graded data (`Visibility`, `Tier`, `FieldVisibility`, `ReadCap`), graded predicates (`RelPred`, `PrivPred`, `WitnessedKind`, the emitted predicate circuits), and graded programs (public constraint programs, committed programs behind a hash, the private-operator cost cliff), with prices attached.
+2. **It is not filed under that name.** "Gevulot" occurs in none of the four repositories. A search by name finds nothing anywhere, including here. The repository's words are disclosure dial, privacy tiers, private predicates, selective disclosure, membrane, fog of war, attestation cube.
+3. **Obend holds part of it too.** `/Users/ember/dev/obend/lean/Obend/Polis/PrivatePredicate.lean:815-825` is a `PrivPred` with the same three fragments, and `/Users/ember/dev/obend/lean/Obend/Vault/Projection.lean:5` says "Absorbs `breadstuffs/Dregg2/Deos/FogOfWar.lean`". "Little in obend" was an undercount.
+
+The founding note makes the match explicit. `.docs-history-noclaude/private-predicates.md:17-20` (May 2026) is a grid of public/private data against public/private predicate with a cost and a date on every cell, and `.docs-history-noclaude/programmable-predicates.md:254-291` adds public versus committed programs. That is ember's sentence, written down in May 2026.
+
+## What is here, in brief
+
+- **The grading is modelled thoroughly.** Three independent dials (how much is disclosed, to whom the proof is convincing, how final the turn is) are each defined, ordered and bundled into one per-turn type, `Turn.Attest` (§1.5). Nothing carries that type on a real turn.
+- **Most privacy theorems are definitions read back.** The hiding theorems are facts about projection functions; the "reveals nothing" theorems are labels assigned by definition; the cryptographic content is named as an outside obligation every time (§2). Two statements are worse than weak: `unlinkable` is satisfied by a view that *is* the recipient, and the value-level conservation theorem assumes an injectivity that no finite group has (§2.3, §2.5). The repository proves several of its own gaps: an accepted compound-AND trace with all inputs false, and vacuous deployed bindings for custom proofs and sovereign cells (§2.7, §2.11).
+- **One cell of the grid runs.** Private value, public threshold, public program: authored in Lean, emitted, proved by Plonky3 from Rust (§3.1). At this commit the full credential presentation is deliberately shut off, the hidden-threshold and hidden-program provers are stubs, and the predicate proofs use a non-hiding configuration over a constant trace, which by my reading exposes the value (§3.2; inferred, not run).
+- **Views are computed, never recorded.** No per-party log of what was shown exists in Lean or Rust, and the design says reads leave no trace (§4.2). Grants are objects; uses are not.
+- **Against gevulot** (§5): choosing what to share and with whom is here; proving without sharing is here in one cell; the per-exchange contract, the proof convincing only its recipient, and each party grading its own side of an exchange are modelled only; hiding from your counterparty, a memory of what was shared, and un-sharing are absent, the last two by stated choice.
+- **Carried forward** (§6): nanodregg dropped all of it by ember's ruling; minidregg kept the shapes on hash-based primitives and lists the disclosure dial as owed; obend absorbed the predicate shapes and the per-viewer projection as transparent checks.
+
+How this was read: the Lean files named in §1 and §2 were read directly: in full for `Predicate`, `PrivatePredicate`, `SelectiveDisclosure`, `Disclose` and `EpistemicDial`, and by header and theorem statement for the rest. Design-record quotes were located by a sub-agent and each one quoted here was re-checked against `origin/main`. Rust facts are marked in §3 as checked or (survey). The sibling survey in §6 covers definitions and headers; I re-checked the minidregg, nanodregg and obend items quoted there, and not the rest of the tables.
 
 ## 0. Orientation
 
@@ -349,7 +368,7 @@ Unit: rounds of coordination. Proving something to one party, or privately to on
 
 These numbers are estimates written against the hand-written STARK engine, which `docs/deos/LEGACY-STARK-DELETION-SCOPE.md:3-4` (2026-07-06) records ember directing to be removed ("kill the legacy hand-rolled Rust STARK engine and its ~45 hand-authored AIRs"). I found no re-measurement of the same ladder against the current prover.
 
-**(e) The private-program cliff.** `docs/deos/DREGGFI-PRIVACY-TIERS.md` prices three tiers of one product over one kernel: "FHE > STARK-GPU > public" (line 194), with the FHE tier "tractable at **N ≈ 32–512 orders per pair at minute cadence** on one server today" and breaking "at N in the thousands" (lines 83-86). `docs/deos/FHEGG-KERNEL.md:171-176` states where a private *program* stops being affordable: "**The cheap-regime boundary is 'matrices public,' not 'convex.'** ... A program with a *private* matrix (e.g. a private covariance) falls off the cheap public-matvec line regardless of convexity". So in this design private data under a public program is cheap, and a private operator is the expensive corner.
+**(e) The private-program cliff.** `docs/deos/DREGGFI-PRIVACY-TIERS.md` prices three tiers of one product over one kernel: "FHE > STARK-GPU > public" (line 199), with the FHE tier "tractable at **N ≈ 32–512 orders per pair at minute cadence** on one server today" and breaking "at N in the thousands" (lines 89-92). `docs/deos/FHEGG-KERNEL.md:171-176` states where a private *program* stops being affordable: "**The cheap-regime boundary is 'matrices public,' not 'convex.'** ... A program with a *private* matrix (e.g. a private covariance) falls off the cheap public-matvec line regardless of convexity". So in this design private data under a public program is cheap, and a private operator is the expensive corner.
 
 Two further cost levels exist that are not privacy grades but are easy to mistake for them. `metatheory/CONSTRUCTIVE-KNOWLEDGE.md:149-162` describes `WitnessMode::Symbolic`, where a turn's state transition is applied and its proof material deferred ("a local UI/terminal turn pays effectively zero hashing"). `metatheory/Dregg2/Exec/Gas.lean:60-65` is an action gas schedule (revoke 1, balance 2, delegate 3, burn 4, mint 5) with no privacy dimension.
 
@@ -370,7 +389,7 @@ theorem field_projection_hides_private
     project s vis = project s' vis
 ```
 
-Reads: two states that agree on the public fields have the same projection. Note: this is exact and unconditional, and it is a statement about a Lean function, not about a transcript. The file's header (lines 41-49) and `Disclose.lean:63-72` both say the computational claim (that a published commitment or proof leaks nothing) is "NEVER discharged in this Lean".
+Reads: two states that agree on the public fields have the same projection. Note: this is exact and unconditional, and it is a statement about a Lean function, not about a transcript. The file's header (lines 41-49) and `Disclose.lean:63-72` both say the computational claim (that a published commitment or proof leaks nothing) is "NEVER discharged" in Lean.
 
 `metatheory/Dregg2/Circuit/Argus/Disclose.lean:204-207`
 
@@ -682,7 +701,72 @@ Two files prove that deployed circuits enforce less than the model assumes, and 
 
 ## 3. What is compiled to circuits and what runs
 
-<<CIRCUITS>>
+The Rust findings in this section come from reading code at `origin/main`; nothing was executed. Items marked (survey) were read by a sub-agent and not re-read by me; the rest I checked directly.
+
+### 3.1 The path from a predicate to a proof
+
+For "my hidden value is greater than your public threshold":
+
+1. **Author the constraints in Lean.** `metatheory/Dregg2/Circuit/Emit/PredicatesGtEmit.lean:122-130` defines `predicateGtAir : EffectAir` as seven legs: two public-input pins, two gates, one range lookup, two Poseidon2 lookups. The descriptor is the compiler's lowering of that (`EffectLower.lowerAir`), and its JSON wire string is pinned by a `#guard` in the file (`PredicatesArithmeticEmit.lean:36-48` describes the scheme: "the hand-written `VmConstraint2` list literal is DELETED, not kept beside").
+2. **Prove in Lean what satisfying it means.** `PredicatesGtRefine.lean` (§2.7).
+3. **Ship the artifact.** `circuit/descriptors/by-name/predicate-arith-gt.json` (siblings: `predicate-arith.json` for `≥`, `-le`, `-lt`, `-neq`, `-inrange`, `relational-predicate.json`, `compound-predicate.json`, `quantified-absence.json`, `committed-threshold.json`, `blinded-membership.json`, `bound-presentation.json`, `attested-fact-membership.json`).
+4. **Load it in Rust by name.** `circuit/src/descriptor_by_name.rs:1-34`: "each predicate kind's proof is re-expressed as an `EffectVmDescriptor2` ... [`descriptor_by_name`] returns [`Option::None`] on a miss — never a stand-in descriptor, never a silent accept".
+5. **Build the witness.** `circuit/src/predicate_arith_witness.rs:244-290` (and `predicate_comparison_witness.rs`): one row holding the value, threshold, difference, fact columns and blinding, then `let trace = vec![row; height];`.
+6. **Prove and verify.** `prove_vm_descriptor2` and `verify_vm_descriptor2` (`circuit/src/descriptor_ir2.rs:7508, 7702`) under `ir2_config()` (line 7236), a Plonky3 `StarkConfig` whose commitment scheme is `TwoAdicFriPcs` (`circuit/src/plonky3_prover.rs:82-97`).
+7. **Call sites.** `bridge/src/present.rs:2682` (`prove_predicate_for_fact`), `:2854-2875` and `:2974-2994` (verification), reached from the credential and SDK paths.
+8. **Gate tests.** `circuit-prove/tests/predicates_arithmetic_emit_gate.rs`, `predicates_comparison_emit_gate.rs`, `predicates_relational_compound_emit_gate.rs`, `quantified_absence_emit_gate.rs`: each decodes the pinned JSON, proves an honest witness through the real prover, and mutates the witness to check rejection (described in `PredicatesArithmeticEmit.lean:36-43`; not run here).
+
+Rust authors no constraints on this path. It interprets the Lean-emitted descriptor.
+
+### 3.2 The proofs on that path are not zero-knowledge
+
+Two facts, both read directly:
+
+- The predicate prover uses the non-hiding configuration. A hiding one exists: `circuit/src/stark_zk.rs:1-16` describes adopting Plonky3's `HidingFriPcs` so that "query openings reveal nothing about the witness beyond the public inputs", with entry points "beside the AIRs they instantiate". `prove_vm_descriptor2` does not use it; the survey found the hiding configuration used for note spends, shielded transfers and the "dark" circuits only.
+- The predicate trace is one row repeated (step 5), so every column is a constant polynomial.
+
+What follows is my inference, not something I ran: a STARK proof under a non-hiding scheme carries the evaluations of every trace column at an out-of-domain point, and the evaluation of a constant column anywhere is the constant. If so, the `INPUT` column's opened value *is* the hidden value, and anyone holding a predicate proof can read it. The narrowest check that could refute this is to decode one `Ir2BatchProof` from `prove_predicate_for_fact` and compare the opened value at column 0 with the private input. Until that is checked, the safe reading is that predicate proofs at this commit establish that the statement is true and should not be assumed to hide the value.
+
+### 3.3 What exists in Rust
+
+| piece | state at `origin/main` | where |
+|---|---|---|
+| witnessed-predicate registry | real: `enum WitnessedPredicateKind { Dfa, Temporal, MerkleMembership, NonMembership, BlindedSet, BridgePredicate, PedersenEquality, Custom { vk_hash: [u8; 32] } }`, a verifier trait, fail-closed default | `cell/src/predicate.rs:207-302, 504-521, 793` (survey) |
+| which kinds verify on a node | Merkle membership, non-membership (adjacency STARK), Pedersen range (Bulletproof), DFA: real. Blinded set: fails closed at issuer-root binding. Temporal, bridge predicate: not wired ("the `..._full` variant below has no production caller"). TEE and oracle custom kinds: "reject every proof until the host injects the real ... crypto" | `turn/src/executor/membership_verifier.rs:990-1037` |
+| per-field visibility | a three-valued marker; hiding is by accessor (below) | `cell/src/state.rs:113-121, 835-857, 888-905` |
+| encrypted read path | real: `ViewKey`, `FieldSet`, `ReadCap::attenuate`, `ReadCap::open`, ECIES per slot | `cell-crypto/src/read_cap.rs:71-460` |
+| per-fact disclosure choice | real type: `enum FactDisclosure { Reveal, Predicate {..}, CommittedThreshold {..}, ArithmeticPredicate {..}, Hidden }`, `struct DisclosureSpec { facts: Vec<(usize, FactDisclosure)> }` | `sdk/src/cipherclerk.rs:139-185` |
+| single-attribute predicate proofs (`≥ ≤ > < ≠`, range as a pair) | real, sound, non-hiding | `bridge/src/present.rs:2682-2742` |
+| full credential presentation, `present` / `present_anonymous`, SDK Selective and Fully Private modes | shut off: `fn wide_issuer_path(..) -> Option<WideIssuerPath> { None }`, "RETURNS `None` UNCONDITIONALLY — the issuer ring-membership leg is FAIL-CLOSED, blocked on the federation-root flag day ... every caller short-circuits" | `bridge/src/present.rs:198-228`; consequences for `credentials/src/presentation.rs:176, 235` by the survey |
+| committed threshold, programmable predicate programs | stubs returning `None` / `Unsupported` | `bridge/src/present.rs:3094-3106, 3201, 3223` |
+| relational, compound, in-range, quantified-absence descriptors | proved and verified in tests only; no production consumer | `circuit-prove/tests/*_emit_gate.rs` (survey) |
+| Pedersen commitments, Bulletproof range proofs, conservation | real, classical curve25519 | `cell-crypto/src/value_commitment.rs` (survey) |
+| note spend with nullifier | real, hiding proof; the spent value is public: "The value is already a circuit public input (`PI[38]`)" | `cell/src/nullifier_set.rs:1-7` |
+| shielded transfer | executor arm fails closed without a verifier; the circuit verifier is constructed only in a test | `turn/src/executor/apply.rs:1843-1859`; `turn-prover/tests/shielded_executor.rs:96` |
+| stealth addresses | real (X25519 + Ed25519 one-time keys) | `cell-crypto/src/stealth.rs` (survey) |
+| garbled circuits, oblivious transfer | real primitives; "single predicate (>=), 2-party, output decoded BY THE GARBLER, semi-honest, and the integrity STARK is RETIRED" | `docs/MPC-STACK-SCOPE-2026-07-25.md:20-23` |
+| membrane | real authority forwarder, `exposed ⊑ a_mask & b_mask`; not cryptographic | `cell/src/membrane.rs` (survey) |
+| per-viewer projection | real: `Board::project_for`, `Membrane`, `project_membrane`, `MembraneNegotiation`, `SpectatorGrant` | `starbridge-web-surface/` (`docs/deos/DEOS-APPS.md:114-116, 157-159`) |
+| transferability (designated verifier) | absent: "shipped dregg sits entirely at the transferable pole" | `docs/THE-FEDERATION-KNOWS.md:502-503` |
+| private legs of joint turns | absent: "**design + model**, not yet production wiring" | `metatheory/docs/PRIVATE-OFFLINE-CELLS.md:12-13` |
+
+**The field marker hides by accessor.** `cell/src/state.rs:113-121`:
+
+```rust
+pub enum FieldVisibility {
+    /// Value stored in plaintext — anyone can read it.
+    Public,
+    /// Only a hash commitment is stored publicly. The actual value is private.
+    Committed,
+    /// Committed, but the holder can produce membership/predicate proofs
+    /// over the value without revealing it.
+    SelectivelyDisclosable,
+}
+```
+
+`set_field_visibility` (lines 835-857) writes `commitments[index]` and leaves `fields[index]` in place; `get_field_public` (888-905) returns the commitment instead of the value. `EncryptedState::seal_field` (`cell-crypto/src/read_cap.rs:433-460`) adds a ciphertext beside the cell and likewise does not clear the plaintext. Outside tests the only non-test callers of `set_field_visibility` are that function and a UI lens (`starbridge-v2/src/read_cap_lens.rs:282-284`); no turn effect sets a field private. And "the cell-layer `SelectivelyDisclosable` tag currently routes like `Committed`" (`docs/THE-FEDERATION-KNOWS.md:504-505`). So a party reading through the accessor sees a commitment, and the machine holding the cell holds the value.
+
+**The demos** (survey, not run): `demo-agent/examples/private_auction.rs` and `private_hiring.rs` call the real single-attribute predicate prover; `private_orderbook.rs` uses plain commitments and no proofs; `base_private_transfer.rs` proves a note spend with the amount public and simulates the bridge; `progressive_disclosure.rs` runs its Selective and Fully Private modes through the shut-off presentation path.
 
 ## 4. What a party can and cannot learn, and whether anything records it
 
@@ -693,7 +777,7 @@ Taking the model at its word (§2 says how far each word is backed):
 | what you are shown | you learn | you do not learn | source |
 |---|---|---|---|
 | a cell at `trusted` | every field | nothing withheld | `Disclose.lean:144-147` |
-| a cell at `selective sel` | the `sel` fields, and which fields exist but are withheld (`none`) | the withheld values | `Disclose.lean:204-207` |
+| a cell at `selective sel` | the `sel` fields; every other field reads `none` | the withheld values | `Disclose.lean:204-207` |
 | a cell at `sovereign`, or a sovereign cell | that the cell exists; for a sovereign cell its 32-byte state commitment and each change of it | any field | `Disclose.lean:255-257`; `Spec/sovereigncommitment.lean:1-37` |
 | a committed amount | the commitment; that sums of commitments balance | the amount | `PrivatePredicate.lean:91-100` |
 | a range or predicate proof | the predicate and its public threshold, the truth bit, a blinded commitment to the fact | the value | `PredicatesGtEmit.lean:57-74`; `SelectiveDisclosure.lean:163-165` |
@@ -723,11 +807,60 @@ The design records choose this on purpose: "*a read is the exercise of an attenu
 
 Two things come near a record. The two words "disclosure receipt" appear in Lean only as prose about minting: an amplifying act "carries an indelible disclosure receipt" is named as an obligation "explicitly NOT faked here" (`metatheory/Metatheory/Open/AuthorityClosure.lean:283-296`). And a *grant* of viewing rights is an object that exists and can be inspected (§3), so who *may* see is recorded even though who *did* see is not.
 
-<<LEARN_RUST>>
+In Rust the answer is the same. The survey searched for a presentation log, disclosure log, shown-to record, view log or observer store and found none. What exists near it:
+
+- A grant is an object: `ReadCap { target, slots, view_key, breadstuff }` (`cell-crypto/src/read_cap.rs:305`). It records who *may* read which slots. The design sketch gave it `caveats: Vec<Caveat> // attenuation: expiry, predicate, viewer-bind` (`docs/deos/PRIVACY-CONFIDENTIALITY.md:124-130`); the shipped struct has no caveats field, so no expiry.
+- Exercising it leaves nothing: "This hides slot *contents*, never *that a read happened*" is listed as a limit on metadata, and no code writes a read event (`cell-crypto/src/read_cap.rs:47-48`).
+- Revocation looks forward only: "only key-rotation stops a revoked holder reading *new* content, and nothing un-reveals a past read" (`cell-crypto/src/read_cap.rs:43-46`).
+- Proofs carry freshness, not history: a verifier-side maximum age (default five minutes) and a verifier nonce (`bridge/src/present.rs:1922, 2240-2247`, survey); credentials carry `not_after` and an issuer revocation set (`credentials/src/presentation.rs:338`, `credentials/src/revocation.rs`, survey). These bound when a credential can be shown, and record nothing about to whom it was.
 
 ## 5. Against gevulot
 
-<<GEVULOT>>
+Gevulot as given: every perception, memory and exchange between two parties is negotiated by a cryptographic privacy contract; you choose what to share, with whom, for how long.
+
+### 5.1 Part by part
+
+"Runs" means there is Rust at `origin/main` that does it (subject to §3). "Modelled" means Lean definitions and theorems with no running counterpart. "Designed" means a design record only.
+
+| gevulot part | status | what there is |
+|---|---|---|
+| **what to share**: per-field | runs, weakly | `FieldVisibility` marker with accessor hiding; per-slot encrypted `ReadCap` (§3.3). Model: `Visibility`, `Tier`, `project` (§1.1) |
+| **what to share**: per-fact, with a grade per fact | runs as a type; proving path shut off at this commit | `FactDisclosure { Reveal, Predicate, CommittedThreshold, ArithmeticPredicate, Hidden }` (`sdk/src/cipherclerk.rs:146-176`) |
+| **share a fact about a value, not the value** | runs for one attribute and one comparison; hiding unverified (§3.2) | Lean-emitted predicate circuits (§3.1); model `PrivPred`, `Presentation` |
+| **amounts hidden, conservation enforced** | runs (Pedersen, Bulletproofs); note spends publish the amount | `cell-crypto/src/value_commitment.rs`; `cell/src/nullifier_set.rs:1-7` |
+| **perception**: each viewer sees a different world | runs for surfaces; modelled | `Deos/FogOfWar.lean`; `starbridge-web-surface` projection |
+| **with whom**: a grant to a named holder, narrowable when passed on | runs | `ReadCap::attenuate`; `Deos/Membrane.lean` `reshareN_attenuates` |
+| **with whom**: a proof that convinces only its recipient | modelled only | `TransferDial.designated`; "shipped dregg sits entirely at the transferable pole" |
+| **with whom**: hiding from the counterparty inside the exchange | absent | "a position the dial cannot currently express; today disclosure is *to the public*, not *between co-parties*" |
+| **exchange**: each side of one atomic exchange picks its own grade | modelled only | `Distributed/PrivateLeg.lean`; "**design + model**, not yet production wiring" |
+| **negotiated**: an ask met by what the granter holds | runs for rights | "The negotiated projection is `ask(R) ⊓ held(G)`" (`docs/desktop-os-research/FRUSTUM-REPLAY-MEMBRANE.md:165-171`); `MembraneNegotiation` |
+| **a contract**: one object stating the terms of an exchange | modelled as a type, carried by nothing | `Turn.Attest` (disclosure × transferability × agreement) |
+| **a contract the proof shows it honoured** | designed | "A **quantified leakage descriptor** ... turns the disclosure dial into a *contract* the badge proves it honored." (`DREGG4-CROSS-POLLINATION.md:355-358`) |
+| **for how long**: a grant that expires | runs for capabilities, credentials and proof freshness; designed for read caps | `CaveatPred.validUntil`; credential `not_after`; `ReadCap` sketch `caveats` |
+| **for how long**: taking back what was shown | absent, and stated to be impossible | "past reads cannot be un-seen, exactly as in every encryption system" (`docs/deos/PRIVACY-CONFIDENTIALITY.md:146-150`) |
+| **memory**: a record of what each party was shown | absent, by choice | "leaving no trace" (§4.2) |
+| **public / private predicates** | public: runs. Private from third parties: stubbed. Private from the prover: research | §1.4 |
+| **public / private programs** | public: runs. Committed: designed. Private operator: priced out. Hidden from the executor: "a 5-year frontier idea ... the one position (hide from the executor) that nothing else in dregg's design space reaches" (`DREGG4-CROSS-POLLINATION.md:549-552`) | §1.4, §1.6(e) |
+| **varying expense** | five separate price lists; no computed dial | §1.6 |
+| **metadata**: that an exchange happened, between whom, when | not hidden, and proved not hidden | `Privacy/Metadata.lean` |
+
+In The Quantum Thief gevulot also governs what the other party is able to *remember*. Nothing here reaches into the recipient: once a value is disclosed the recipient holds it. The nearest things are the designated-verifier mode (the recipient keeps the value and cannot prove to anyone else where it came from), which is modelled only, and sealed computation (the recipient computes on what it never sees), which exists as primitives.
+
+### 5.2 Ember's words in the design records
+
+No record states the gevulot aim by name or as a whole. What the records hold in ember's voice are the specific asks that built the pieces:
+
+- The per-party grade inside one exchange. `metatheory/docs/PRIVATE-OFFLINE-CELLS.md:3-5`: "ember's question (2026-06-13): *how flexible is the system toward participating in a consensus operation in a turn with a cell that someone else maintains OFFLINE and only wants to publish witnessless ZK proofs about?*" The same file's answer, lines 113-115: "**the architecture admits each participant choosing public vs. proof-only, in one atomic turn, without weakening whole-turn conservation or authority.**"
+- Negotiated views. `docs/desktop-os-research/REHYDRATABLE-SURFACES.md:3-4, 56`: "The canonical articulation of ember's 'rehydratable screenshot' idea ... the vision is ember's", and the heading "The membrane negotiation IS a GitHub-org settings page (ember, the adoptability unlock)".
+- `HORIZONLOG.md:12516-12518`: "THE VISION (ember→spwashi): a screenshot/message embeds a 'frustum-culled rehydratable MEMBRANE' = a cap-bounded FORK of the deos world at the capture moment; recipients rehydrate it + drive real turns (live MULTIPLAYER)".
+- Private cell programs. `docs/deos/SHIELDED-CELLS.md:64-66`: "**VK perturbation is free** (ember: 'i don't care how often or for what reason the vk changes — it is not used at all')".
+- The limit of what hiding can promise. `GOAL-MULTICHAIN-SETTLEMENT.md:554`: "ember: 'why t-of-n? can't we do unconditional?'"
+
+The nearest statement of the aim in the repository's own design voice is `docs/deos/PRIVACY-CONFIDENTIALITY.md:24-26`: "*a read is the exercise of an attenuable viewing-authority over committed state, leaving no trace and revealing nothing beyond what the authority discloses.*" and, for the grade-as-a-dial idea, `docs/deos/DREGGFI-PRIVACY-TIERS.md:41-43`: "competitors force you to pick one privacy posture and trust their one viewer; DrEX makes the viewer a *dial* over one kernel whose can't-be-cheated guarantee never moves".
+
+### 5.3 The short version
+
+The description "graded public/private data and public/private predicates with public/private programs (at varying levels of expense)" matches the repository's founding research note almost word for word: `.docs-history-noclaude/private-predicates.md` is a public/private data × public/private predicate grid with a cost and a date on each cell, and `programmable-predicates.md` adds the public/committed program axis. The Lean metatheory then formalised the *grades* (the dial, the tiers, the cube) more fully than the *guarantees*: most privacy theorems are projections and definitions, with the cryptographic content named as an outside obligation each time. The circuits and Rust built the cheapest cell of the grid (private data, public predicate, public program) to the point of running, and that cell is the one whose hiding is in doubt at this commit.
 
 ## 6. What was carried into minidregg, nanodregg and obend
 
@@ -757,7 +890,7 @@ Read from the working trees as they stood (minidregg `3cfc12070`, 2026-11-23; na
 | stealth addresses, `Tier` trusted/selective/sovereign, sovereign cells, transferability dial | absent | searches |
 | hidden program | absent: a verifier sees the program or its committed identity | `Pred/Core.lean:172-181, 227-231` |
 
-`DisclosureRequest` with `Observer`, `Recipient` and `Purpose` is closer to a gevulot contract's terms than anything in breadstuffs. I did not read how far it is proved or wired. `/Users/ember/dev/minidregg/PROJECT.md:114-115` gives the rule: "Computation and disclosure are different effect families. Private computation is sealed by default; a later release needs new authority".
+`DisclosureRequest` with `Observer`, `Recipient` and `Purpose` is closer to a gevulot contract's terms than anything in breadstuffs. I did not read how far it is proved or wired. `/Users/ember/dev/minidregg/PROJECT.md:114-115` gives the rule as two numbered items: "Computation and disclosure are different effect families." and "Private computation is sealed by default; a later release needs new authority and a causal link to an output commitment."
 
 ### obend: several pieces absorbed, with their weaknesses written down
 
@@ -765,7 +898,7 @@ Read from the working trees as they stood (minidregg `3cfc12070`, 2026-11-23; na
 
 | breadstuffs piece | in obend | evidence |
 |---|---|---|
-| `PrivPred` | carried nearly field for field: `structure PrivPred where ins outs : List (BitVec 256); ranges : List RangeClaim; clear : DistPred`, checked by `homCheck … && guard` | `Polis/PrivatePredicate.lean:815-825` |
+| `PrivPred` | carried nearly field for field: a `structure PrivPred` with fields `ins`, `outs : List (BitVec 256)`, `ranges : List RangeClaim`, `clear : DistPred`, checked by `homCheck p.ins p.outs && (p.guard.evalWith o σ).accepts` | `Polis/PrivatePredicate.lean:815-825` |
 | the blinding gap of §2.3 | recorded as a theorem: `homCheck_accepts_unblinded_forgery` ("if `blindSum ins = blindSum outs` is NOT verified, `[⟨0, 0⟩] → [⟨200, -120⟩]` passes `homCheck`") | `Polis/PrivatePredicate.lean:641-646` |
 | witnessed predicates | `DistPred.witnessed (vk : VkId)` | `Polis/PrivatePredicate.lean:36-38` |
 | fog of war | "Absorbs `breadstuffs/Dregg2/Deos/FogOfWar.lean`, `Rerender.lean`, and `Rehydration.lean`"; the headline is still `:= hagree` | `Vault/Projection.lean:5, 132-133` |

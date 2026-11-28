@@ -18,3 +18,15 @@ expensive reaction condition. The choice decides whether anything self-maintaini
 **First hard problem (normaliser):** Brunerie's number is a closed cubical term whose normal form is ±2; it
 resisted evaluation for years. Treating the evaluator as a database engine (sharing, memoised compositions,
 parallel reduction) is the untried approach.
+
+**Added from `crawl/42-claude-proofs-that-run.md` (60 finds, quotes from the HoTT, types, FOM, proof-theory,
+Agda and Coq lists):** find 1, the proof-net reactor: Fontana's own 1995 linear-logic successor to AlChemy,
+presented at ECAL and never shipped, a flask of proof nets where collision is cut. Finds 3, 9, 25: the
+bookkeeping "oracle" for full optimal reduction, then Brunerie's 2016 term, which Mörtberg said in 2022 they
+still could not reduce. Find 21: interaction combinators as a fabric of identical cells with no program
+counter, reopening Peyton Jones's 1990 verdict on graph-reduction hardware. Finds 18–19: every small lambda
+term at once, the lambda busy beaver and the universal distribution as a table. Find 8: transcendental syntax
+and stellar resolution, where one person understands the only implementation (see `~/dev/stella`). Also 13
+(Kreisel's unwinding by machine, starting from Solovay's unanswered 2006 question on the Skewes bound), 37
+(run Krivine's realizers for choice and forcing), 34 (Taranovsky's 2012 ordinal notation, never confirmed or
+refuted), 14 (Sazonov's infeasible cut-free proofs as sharing graphs).

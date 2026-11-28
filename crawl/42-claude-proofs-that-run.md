@@ -817,3 +817,331 @@ isomorphism of recursive datatypes. The theorem is twenty years old and gives an
   proof for classical logic needs weak Konig's lemma or a double-negation shift; choose which and pay for it.
 - Opens: explicit algebraic certificates from soft model-theoretic arguments.
 
+## I. Towers, specialisers, and proofs about running
+
+### 47. The infinite reflective tower, with every level compiled and every change justified
+- Source: https://namin.seas.harvard.edu/pubs/popl-collapsing-towers.pdf, Amin and Rompf, POPL 2018: Purple
+  "realizes a conceptually infinite tower, where every aspect of the semantics can change dynamically", and
+  on what is missing: "A possible way out would be to look at deoptimization and re-compilation techniques
+  from JIT compilers, but our hope is that future work will show how those mechanisms can be expressed in
+  user code".
+- Why not then: 3-Lisp, Brown, Blond and Black were interpreters all the way up; collapsing them needed
+  stage polymorphism, which arrived in 2018 as a Scala and Scheme artefact with no proofs and no
+  recompilation when a meta-level changes mid-run.
+- A crack: a tower in which redefining the evaluator at level n is an ordinary operation, the running
+  program is recompiled under the new semantics without restarting, and the change carries a proof of
+  whatever the old semantics promised (or an explicit statement of what was given up). First hard problem:
+  on-stack replacement across a semantics change is a simulation relation between two interpreters that
+  must be constructed at run time. (An earlier catalogue here has the tower as a module-readiness question;
+  this is the compiled, proved version.)
+- Opens: languages that evolve while running; live systems in the Smalltalk sense with a theorem behind
+  each edit.
+
+### 48. A verified compiler obtained by specialising a definitional interpreter
+- Source: `se:cstheory.stackexchange:53346`, 2023-09-23: "It has long been known, that, in principle,
+  compilers can be derived from interpreters in a mechanical way ... The core problem is that it has been
+  difficult to get compilers derived by partial evaluatio[n]" to perform.
+- Why not then: the Futamura projections give a correct compiler for free only if the specialiser is
+  correct and strong; strong specialisers are heuristic piles. (Turchin's self-applied supercompiler is in
+  an earlier catalogue; this is the complementary object.)
+- A crack: write the language's semantics once as an interpreter in a proof assistant; prove one
+  specialiser correct; obtain the compiler and its correctness theorem as a corollary, for each of several
+  languages, and compare the generated code with hand-written verified compilers. First hard problem:
+  binding-time improvement, the manual restructuring of the interpreter that makes specialisation work, has
+  to be automated or the claim is hollow.
+- Opens: verified compilers for the price of an interpreter; language experiments that keep their
+  guarantees.
+
+### 49. A proof checker run backwards
+- Source: `hn:12200564`, will_byrd, 2016-08-01: "Since the interpreter for 'miniScheme' is fully relational,
+  running the interpreter 'forwards' to generate a value from a given expressions, or running the interpreter
+  'backwards' to generate an expression that evaluates to a given value, are essentially the same operation."
+- Why not then: relational interpreters exist for small Schemes and for simply typed inference (which,
+  run backwards, inhabits types). Nobody wrote a dependent type checker as a pure relation, because
+  conversion checking inside a relation is a search inside a search.
+- What changed: staged relational programming (the same lab, 2023 to 2025) removes the interpretive
+  overhead; GPUs run fair interleaving search wide.
+- A crack: the kernel of a dependent type theory as a relation `check(context, term, type)` with no
+  extra-logical operators, so that leaving `term` unbound is proof search, leaving `type` unbound is
+  inference, and leaving `context` unbound asks which lemmas would make this proof go through. First hard
+  problem: definitional equality as a relation that terminates in all modes.
+- Opens: proof search, lemma discovery and proof repair as one query; kernels that are their own
+  automation.
+
+### 50. Succinct proofs of higher-order evaluation
+- Source: https://namin.seas.harvard.edu/pubs/icfp-lurk.pdf, Amin et al., ICFP 2023, on a Lisp whose
+  evaluations are zk-SNARK statements, after an example of a committed function applied to data: "As far as
+  we are aware, Lurk is the first extant system enabling this powerful usage in the bare language of the
+  proving system."
+- Why not then: provable computation meant circuits; a higher-order program had to be flattened. Lurk
+  proves steps of a CEK-style machine, which fixes an evaluation order and pays for the environment.
+- A crack: prove reductions of interaction nets instead. A rewrite is local and constant-size, so the
+  constraint system per step is tiny and uniform, steps commute, and proving parallelises the way
+  reduction does. The object: a statement "this net normalises to that net" with a proof whose size does
+  not depend on the reduction length. First hard problem: a memory argument for a mutable graph under
+  out-of-order rewrites. A machine tells it works when a verifier that has never seen the reduction
+  accepts the normal form of a program it could not have run.
+- Opens: proof-carrying results for functional programs; outsourced normalisation for proof assistants
+  (find 25); the cache of find 59.
+
+### 51. Check the big proof once, for everyone
+- Source: `se:proofassistants.stackexchange:1161`, 2022-03-25: "Fifty years ago, few would have imagined that
+  the process of verifying the correctness of a known proof of a mathematical theorem might be so costly
+  that the mathematical community would hesitate to do it more than once."
+- Why not then: the answer given there is a trade between speed and trust: trust an external library, or
+  pay for a slow kernel.
+- What changed: a kernel is a program; its execution can be proved in a succinct argument. Then one
+  expensive run yields a certificate anyone checks in milliseconds, and the trust is in the kernel's
+  small definition plus a hash function, not in the datacentre.
+- A crack: a proof-assistant kernel compiled to a provable machine, and the certificates for the proofs
+  nobody re-checks: the Kepler conjecture's computations, the odd Goldbach verification, the large SAT
+  proofs. First hard problem: kernels allocate and compare enormous terms; the arithmetisation of term
+  equality with sharing is the cost centre.
+- Opens: mathematics whose verification cost is paid once per theorem for the whole species; libraries
+  that ship certificates instead of asking you to rebuild them.
+
+## J. Diagrams, rewriting in higher dimensions, geometry
+
+### 52. Unknot a sphere in four dimensions by search
+- Source: https://golem.ph.utexas.edu/category/2017/01/globular_for_higherdimensional_1.html, Scott Carter,
+  2017-01-04: "I want to give you an exercise in manipulating a sphere in 4-dimensional space until it is
+  demonstrably unknotted." And https://golem.ph.utexas.edu/category/2015/12/globular.html, Jamie Vicary,
+  2015-12-05: "For a complex proof, it's hard to be sure your result is correct — a slip of the pen could
+  lead to a false proof".
+- Why not then: Globular and its successor are click-and-drag proof assistants for finitely presented
+  n-categories; a proof is a higher-dimensional diagram and a person performs every rewrite. There is no
+  search.
+- A crack: the surface-knot moves (Roseman moves, as rewrites of a 4-dimensional diagram) as a search
+  space, with a solver that finds unknotting sequences and returns them as checkable homotopies. First hard
+  problem: diagrams must grow before they shrink; the search needs a potential function nobody has.
+  A machine tells it works when Carter's exercise is solved without a hand, then on surfaces not known
+  to be unknotted.
+- Opens: experimental 4-dimensional topology with certificates; the same engine for coherence proofs
+  (find 31).
+
+### 53. Coherent presentations by Knuth-Bendix in dimension three and up
+- Source: https://golem.ph.utexas.edu/category/2015/02/higherdimensional_rewriting_in.html, 2015-02-09
+  (conference text quoted by Baez): "This approach allows one to perform homotopical and homological
+  analysis of rewriting systems (Squier theory). It also provides new computational methods in combinatorial
+  algebra (Artin-Tits monoids, Coxeter and Garside structures)".
+- Why not then: computing a coherent presentation means completing a rewriting system and then resolving
+  all critical branchings of the completion, then the branchings between those, and so on; by hand this
+  reaches dimension 3 for small Artin monoids. The tools are research prototypes.
+- A crack: polygraphic completion as a parallel computation with every generated cell carrying its
+  boundary proof, run to dimension 5 or 6 on the families of interest, yielding resolutions and homology of
+  monoids and operads that are not known. First hard problem: the number of critical branchings grows
+  super-exponentially with dimension; needs symmetry reduction with proof.
+- Opens: a computational route to coherence theorems (what are all the laws of a weak n-category) that
+  does not go through a human's diagrams.
+
+### 54. A normal form for Clifford+T circuits
+- Source: https://golem.ph.utexas.edu/category/2019/03/normalising_quantum_circuits.html, 2019-03-24: "it
+  would be of great interest to know whether there is a normal form for this fragment as well. This is
+  currently an open problem."
+- Why not then: complete equational theories for the universal fragment exist (ZX-calculus completeness,
+  2018, from memory) but completeness gives no orientation: no terminating confluent rewriting, hence no
+  normal form and no canonical optimiser beyond one qubit.
+- A crack: machine search for an orientation of the complete axiom set with a termination order and
+  checked confluence, starting from small qubit counts where equality is decidable by matrices and working
+  up. First hard problem: there may be none of polynomial size (it would have complexity consequences);
+  then the result is a proved obstruction for the natural families of orders.
+- Opens: optimal T-count as normalisation; equality of quantum programs by rewriting.
+
+### 55. Lebesgue's universal covering problem, closed by a machine
+- Source: https://golem.ph.utexas.edu/category/2015/02/computability_for_lebesgues_un.html, John Baez,
+  2015-02-12, "Can a Computer Solve Lebesgue's Universal Covering Problem?": "Here's a problem I hope we can
+  solve here. I think it will be fun. It involves computable analysis."
+- Why not then: a 1914 problem (the least-area convex set containing a copy of every set of diameter 1).
+  Upper bounds have improved in the eighth decimal place by hand-and-Java arguments, one of which had an
+  error for decades; the gap to the lower bound is about 0.01 (from memory).
+- A crack: both bounds as verified computations. The upper bound: a certified exact-real check that a
+  candidate shape covers every diameter-1 set, which is a quantifier over a compact space of convex bodies
+  (find 43). The lower bound: verified branch-and-bound over finite families of test shapes. First hard
+  problem: the space of shapes to be covered is infinite-dimensional; needs a proved finite net.
+- Opens: a template for geometric extremal problems (Moser's worm, moving sofa) where the human arguments
+  have a history of being wrong.
+
+## K. Chemistry again, with probability and with real molecules
+
+### 56. Inference as a reaction: proof nets, Bayes nets, strand displacement
+- Source: `hn:11263796`, abecedarius, 2016-03-11: "you know how chemical reaction networks can compute? ...
+  So I wondered how practical it'd be to encode a Bayes net as a reaction network, with the Gibbs sampling
+  don[e in solution]". And `hn:42601987`, 2025-01-05, title of arXiv:2412.20540: "A Strong Correspondance
+  Between Bayesian Networks and Linear Logic Proof-Nets".
+- Why not then: three communities. Probabilistic inference as cut elimination is a 2024 paper; compilers
+  from reaction networks to DNA strand displacement exist (Nuskell, cited at `hn:17781123`); nobody joined
+  them, and the stochastic semantics of the chemistry (a continuous-time Markov chain on molecule counts)
+  has not been formalised against the logic.
+- A crack: a compiler from a Bayesian network, read as a proof net, to a reaction network whose
+  stationary distribution is the posterior, with the theorem (in a measure-theoretic library) that the
+  chain's stationary law equals the cut-eliminated net's semantics, and then to strand-displacement
+  domains. First hard problem: detailed balance; most compiled networks are not reversible and need a
+  catalytic clock.
+- Opens: molecular diagnostics that compute a posterior in the tube; a first serious meeting of proof
+  theory with stochastic analysis.
+
+### 57. Find the autocatalytic sets in a soup of programs
+- Source: `ml:comp.ai.alife::4migu3$evk@scotsman.ed.ac.uk`, Tim Taylor, 1996-05-05: "People such as Stuart
+  Kauffman and Walter Fontana have done some very interesting work modelling collectively autocatalytic
+  reaction sets - such self-organizing reaction systems may have been the precursor to biological
+  self-replicators." And `hn:50463715`, 2026-11-12: "Is there a reason why the alternative idea of closed
+  autocatalytic sets from Stuart Kauffman doesn't get nearly as much attention".
+- Why not then: Kauffman's sets were defined on random binary polymers; Fontana's organisations on lambda
+  terms; the algorithm that detects such sets in a given reaction network (Hordijk and Steel's RAF
+  algorithm, from memory) was never run on a program chemistry, because the reaction network of a program
+  soup is infinite and implicit.
+- A crack: instrument a large program soup (lambda, combinator or interaction-net) so that every reaction
+  is logged, build the realised reaction hypergraph, and run autocatalytic-set detection on it online. Then
+  prove, for the sets found, the closure property in the calculus. First hard problem: catalysis has to be
+  defined for a chemistry where every molecule is both reagent and rule.
+- Opens: the moment a soup "comes alive" as a detectable graph-theoretic event with a proof; a common
+  language for AlChemy, Kauffman and the self-replicator soups.
+
+### 58. Kappa with proofs: the successor Fontana actually built
+- Source: https://chorasimilarity.wordpress.com/2021/12/02/six-amino-acids/, Marius Buliga, 2021-12-02: "The
+  proposal is closer to Flamm, and later Fontana et al Kappa language, where they propose a generic (and
+  straightforward in principle) tooling for asynchronous graph rewriting in relation with chemistry."
+- Why not then: Kappa (site-graph rewriting for protein interaction networks) became a simulator and a
+  static analyser; its "stories" (causal histories compressed from traces) are heuristically computed and
+  not certified; models of whole pathways are hand-curated and unverified.
+- A crack: a mechanised semantics of site-graph rewriting, a proved-correct stochastic simulator, and
+  causal stories as proof objects: a story is a derivation that the observed event needed exactly these
+  earlier events. Then apply it to a pathway model large enough that no person can follow it. First hard
+  problem: causality in the presence of reversible binding and side effects, where "needed" is subtle.
+- Opens: explanations of cell behaviour that are checkable derivations; the bridge from find 1 to wet
+  biology.
+
+### 59. Remember, not compute: one global store of everything ever reduced
+- Source: `ml:comp.ai.alife::dperron.1.000F1CBA@mta.ca`, Daniel Perron, 1995-05-23, "the 'Remember, Not
+  Compute' Hypothesis": "In the case of the Turing Machine, the memory used during a computation is just a
+  scrath pad (to be thrown away once the computation is over). In Lambda Calculus, it is even worst, the
+  concept of state is completely alien to this paradigm. What a model of computation based on long-term
+  memory would be like?"
+- Why not then: memoisation needs equality of computations, and trust in someone else's answer.
+- What changed: sharing graphs give a canonical notion of "the same redex family"; content addressing
+  gives names; succinct proofs of reduction (find 50) give trust without re-execution.
+- A crack: a content-addressed, append-only store mapping nets to their normal forms with proofs, shared
+  between machines, so that no redex family is ever reduced twice anywhere. Evaluation becomes lookup plus
+  a residual. First hard problem: granularity; which subnets are worth naming is the whole design. At the
+  end: Levy-optimality extended across programs, users and time.
+- Opens: an evaluator that gets faster the more the world uses it; a memory-first model of computation
+  with a theory.
+
+### 60. Time as a connective
+- Source: `se:mathoverflow:179227`, 2014-08-23, quoting Girard's "Towards a Geometry of Interaction": "time
+  is logic modulo the order of rules, time is the cut elimination process, time is the contents of
+  noncommutative linear logic." The top answer (`...:179258`, a former student in Girard's group) reads
+  these as three views of computational time.
+- Why not then: the third reading needs a logic with a non-commutative "before" connective alongside the
+  commutative ones. That logic exists (pomset logic; Guglielmi's system BV) and provably has no sequent
+  calculus, so it has no proof search tools, no type system built on it and no implementation.
+- A crack: BV and its extensions as the type system of a concurrent language where sequencing, parallel
+  composition and choice are the three connectives, with deep-inference proof search as the scheduler and
+  a mechanised cut-elimination proof. First hard problem: proof search in deep inference has enormous
+  non-determinism (a rule applies anywhere); needs a focusing discipline that does not yet exist.
+- Opens: schedules, causal orders and protocols as formulas; a logic in which "this happens before that"
+  is proved rather than asserted.
+
+---
+
+## The ten I would most want to see attempted
+
+1. **The proof-net reactor (1).** It is the experiment Fontana announced in 1995 and never ran. Every piece
+   it lacked is now cheap, and its result is not a program: it is an answer to whether logic has a
+   chemistry.
+2. **The oracle, and then Brunerie's own term (3, 9, 25).** One mechanised bookkeeping scheme for optimal
+   reduction is the keystone for a third of this catalogue. The 2016 term is the trophy: a number
+   everyone knows, from a definition nobody has run.
+3. **Taranovsky's notation (34).** A fourteen-year-old claim about the strength of all of second-order
+   arithmetic that is either a loop a machine can find or the largest advance in ordinal analysis in a
+   generation, and it is unexamined only because examining it is labour.
+4. **Kreisel's unwinding by machine (13).** Solovay asked a concrete question in 2006 and it has no answer.
+   The functional interpretation is a compiler; the proofs are in libraries; the output is numbers that
+   number theorists do not have.
+5. **Run the realizers of set theory (37).** Krivine wrote down programs for the axiom of choice and for
+   forcing. Nobody has watched one execute. What they do when run is not known.
+6. **Infeasible proofs as succinct objects (14).** Sazonov's "physically impossible" was true of paper. A
+   cut-free proof the size of a tower of exponentials that you can query, with a certificate per query, is
+   a new kind of mathematical object.
+7. **Every small program at once (18, 19).** The universal distribution, Kolmogorov complexity and the
+   lambda busy beaver stop being definitions and become a table, computed by one shared reduction.
+8. **A fabric that rewrites (21).** The 1980s lost this argument to Moore's law and to interpreters in
+   microcode. With a six-rule strongly confluent system the argument should be had again, in silicon, with
+   the routing theorem proved.
+9. **Transcendental syntax (8).** One person understands the implementation side. A formalisation would
+   decide whether Girard's last programme is a foundation or a mood, and the reactor of (1) is its
+   natural laboratory.
+10. **Play against a theorem (38).** Classical mathematics as an opponent that backtracks and always wins.
+    It is the one item here a child could use, and it requires the whole machinery of (12).
+
+## Seams found and not mined
+
+- **Lambda the Ultimate by node.** Token search over `crawl.pages` for this host mostly returns index and
+  tracker pages. The productive route is by URL: `host='lambda-the-ultimate.org' AND url LIKE '%/node/NNNN'`.
+  Unread and promising: node/4140 ("What is computation? Concurrency versus Turing's Model", a long thread
+  where a poster wants linear logic as a bootstrap semantics), node/4392 (Miquel's "The Experimental
+  Effectiveness of Mathematical Proof", classical realizability extracting a falsifier from a proof of
+  U implies V), node/4170 (well-quasi-orders in supercompilers), node/5683 and node/5615 (interaction nets,
+  2020-2023).
+- **Asperti's 1993 announcements on the types list** (`gmane.comp.science.types`, "Interaction Systems II:
+  The Practice of Optimal Reductions", 1993-05-21) and the 1992 Abramsky thread "About the questions by S.
+  Courtenage": the first public arguments about which linear-logic translation Lamping's algorithm is. The
+  whole 1989-1995 types-list archive is in Scry and I sampled five messages.
+- **Vaughan Pratt, "automata run schedules", types list, 1991-01-07**: Chu spaces and linear logic as a
+  theory of schedules, in his own words, never implemented. Also the LICS 2000 Chu spaces workshop call on
+  the categories list.
+- **The HoTT list threads I only sampled**: "A question about the computability of univalence" (2015-08),
+  "Whitehead products in HoTT" (Ali Caglayan, 2019-11-14, a simpler definition than Brunerie's), "Localising
+  spheres in HoTT" (2018-08-11), "Semantics of QIITs?" (2019-05), "Voevodsky on formalizing type theory"
+  (2015-07), "Write-up of Vladimir's proposal for strict identity types?" (2014-03). List key
+  `homotopytypetheory`, 6,513 messages.
+- **`gmane.science.mathematics.prooftheory`** (1,165 messages, 2003 onward): Guglielmi's "Principles of good
+  design" and "Mismatch" threads, Brunnler on finitariness, Pym on semantics of classical proofs. The deep
+  inference community arguing its case in public; I read four excerpts.
+- **FOM**: the 2006 thread "Solovay's question about the Skewes bound" in full; the announcement of the
+  three-month workshop "Effective content of ineffective proofs" (2006-02-15); Sazonov's many posts on
+  feasibility; the 2012-03-23 Taranovsky announcement and any replies.
+- **Aaron Stump's blog**: "Why I no longer believe in computational classical type theory" (2018-10-17),
+  "And the winner is..." (2020-07-12, who beat GHC with optimal beta and how), "The alpha disaster"
+  (2026-08-18), "Practical Strong Functional Programming" (2023-06-13). I have the titles and one sentence.
+- **Buliga's notebook** (3,937 pages archived): "Extreme functional programming done with biological
+  computers" (2013-08-12, his reading of Fontana and Buss, with the two 1994 papers re-hosted), "Pharma meets
+  the Internet of Things" (2017), "FAQ: chemlambda in real and virtual worlds" (2014), and the 2026 posts
+  on MacLennan's UPIM (a 1990s universally programmable intelligent matter proposal that predates
+  chemlambda). Parts of the 2025-2026 posts are machine-written; check before quoting.
+- **Fontana's Bali question.** In `johncarlosbaez.wordpress.com/2010/09/30/this-weeks-finds-week-303/`
+  Lansing recounts: "a researcher named Walter Fontana asked a question, the one that prompted this book:
+  could the water temple networks self-organize?" The same person behind AlChemy started the Bali
+  water-temple modelling. Not followed.
+- **n-Category Cafe posts by URL** that I listed and did not read: "Cohomology and Computation" (Baez's
+  2007 seminar, weeks 19-27), "Computation and the Periodic Table" I and II (2008-2009), "Cospans and
+  Computation" 1-3 (2021), "Categories in Chemistry, Computing, and Social Networks" (2022), "Girard on the
+  Limitations of Categories" (2008-07-23; the page exists in the index and my fetch of its URL returned no
+  row, so try the http:// variant), "Linear Logic Flavoured Composition of Petri Nets" (2020-07).
+- **Open questions on cstheory.SE with no answer**: 32775 (closed reduction with token-passing nets),
+  45628 (semantic read-back of sharing graphs), 52873 (duplicator-invariant equivalence of symmetric
+  interaction combinators, which find 5 depends on), 34341 (simplest universal one-dimensional interaction
+  system), 15009 (is MALL with unrestricted recursive types Turing-complete), 869 (a logic without
+  induction capturing much of P), 42333 (equality of Bohm trees for recursive terms).
+- **proofassistants.SE**: 1901 ("Counterexamples in Type Theory", a big list), 1183 (Lean's failure of
+  normalisation), 1339 (cubical inductive families), 1012 (can NuPRL formalisations be trusted), 2705
+  (which assistants implement Church's rule).
+- **Kenzo**: `se:mathoverflow:415875` (2022) points at Romero and Sergeraert's effective homotopy of
+  fibrations and Real's "An algorithm computing homotopy groups". The actual limits of Kenzo's tables, and
+  whether anyone has tried to verify its Common Lisp, I did not establish.
+- **Usenet**: `comp.lang.functional` 1990 threads "Processor architecture to support functional languages"
+  (Peyton Jones's full post) and Rob Turner's "Parallel Execution of Functional Languages (summary)" listing
+  ALICE, GRIP, Flagship, Dactl and MaRS; `comp.ai.alife` 1994-1996 (C. Titus Brown's ECAL'95 report in full;
+  the "What is Life?" and "Reproduction" threads); `sl4` 2004-10-19, Yudkowsky's "A difficulty with AI
+  reflectivity" on the Godel machine and Lob. `sci.logic` has a million messages and I ran two probes.
+- **Not reached at all**: OPLSS lecture notes (no host probe succeeded; try `www.cs.uoregon.edu` by URL
+  pattern), the Coq-club and Agda lists beyond three probes each, Twitter (the HVM author's own statements
+  of what he wants to run are there, not on HN), Reddit, `github.documents` (issue trackers of HVM, Cubical
+  Agda and cooltt are where "this does not terminate" reports live), and the semantic search lane
+  (`embeddings.mailing_list_messages`, `embeddings.stackexchange_posts`), which would find the wishes that
+  do not contain my keywords.
+- **Things I know of and found no thread for tonight**: Banatre's Gamma and the higher-order chemical
+  language (programs as multiset reactions; zero hits on four lists); Girard's ludics as something to run
+  (only summer-school announcements); differential linear logic and Taylor expansion of programs as an
+  execution model; the Geometry of Interaction for additives; Coquand's dynamical algebra as a source of
+  algorithms (touched in find 17).

@@ -944,5 +944,137 @@ Viktor Glushkov's project, as a reader on HN tried to reconstruct it in 2016, wa
 
 **What it opens.** A place for the Soviet mathematical arguments as programs with scenarios, which is a way to read them that is not nostalgia and not a slogan. Cybersyn's telexes as the channel this planner's census has to pass through. And a game of planning where the score is the gap, and the temptation to assume a perfect census is a test you can fail.
 
+### 53. A slower speed of light, as an analytic world and not a sermon
+
+MIT's game *A Slower Speed of Light* lets you collect orbs that lower c, and the world changes as relativity stops being negligible. The 2012 thread contains a real model and a real objection, and they are not the same size. One commenter describes the model the game can actually run: light from a source travels at the speed of the last wavefront that passed it, later wavefronts stay inside earlier ones because you cannot outrun light and the speed only drops. Another commenter says game engines do not even do Newton honestly, and that if you truly allowed arbitrary changes to the constants the engine would have to simulate the world from the quantum scale up, and that this is a hard problem. Both sentences are right about different objects. The analytic special-relativistic optics is a buildable world. The quantum rebuild is a different ambition, and it is the one that swallows the first if you let it.
+
+**Source:** Groxx, 2012-11-02, [4734204](https://news.ycombinator.com/item?id=4734204), on [4731749](https://news.ycombinator.com/item?id=4731749). padraigm, [4736207](https://news.ycombinator.com/item?id=4736207).
+
+> Light from source A travels at the speed determined by the last speed-wavefront that passed it. This can be modeled by storing the speed on the sources, or by calculating from all gathered orbs in the world, and selecting the most-recent, when the time is calculated by (<time picked up> at <distance when picked up> at <speed of light before picked up>). All such waves will be entirely contained within the previous wave because you cannot go faster than light and the speed only decreases, so all that matters is the speed before it was picked up.
+
+> If we were to allow arbitrary changes to fundamental physical constants, the game engine would have to simulate the world from the quantum scale up. That's a hard damn problem.
+
+**Why it did not happen then.** The game shipped a teaching demo. The thread's hard problem, stated so flatly, is large enough to end the conversation: if the honest version is quantum, nobody is going to write the honest version, so the demo remains a demo. The analytic model in the first comment is the path that did not get taken as a research object, because the second comment makes it look like a compromise.
+
+**What changed.** The first comment is already a specification of containment and of which speed applies. A swarm can turn that specification into tests against textbook special-relativistic optics, at speeds where the effects are visible and the closed-form answers exist. The quantum rebuild is named, in the catalogue, as the thing this crack is not. Naming it is what keeps the analytic world from pretending.
+
+**A real crack.** A world with a variable c, sources, and an observer. A battery of scenes with closed-form answers: aberration, Doppler, the headlight effect, the containment claim Groxx makes (a later, slower wavefront never overtakes an earlier one). The renderer matches the closed forms to a stated tolerance. A scene where the implementation uses ordinary Newtonian light fails. A scene that claims to have changed Planck's constant fails the build, because that claim is padraigm's problem and it is out of scope until someone brings a different spec. The object is the scene battery and the residuals. It is a game you can move inside. The score is the residual.
+
+**What it opens.** Zones of Thought's computation budget and the Cheela's clock rate as further "the constant is a parameter" worlds, each with the discipline of saying which theory is in the checker. A player who can walk until simultaneity breaks, and a log that says whether the picture lied.
+
+### 54. The Listener, where the thing on the screen is the data
+
+The Lisp machine's listener is not a terminal that displays a rendering of a value. The commenters who used one, and who argue with people who have only seen SLIME, keep returning to the same property. The listener is its own application, not an editor buffer. What is on the screen is an object. You can operate on it. A graph drawn because the value is a graph is still the value, and the pointer that touches it is touching the value. Don Hopkins, on the ergonomics thread, says a Lisp machine programmer looking at a screen dump sees more than the dump, and then quotes the property in the article's words: everything on the screen is an object, mouse-sensitive and reusable. The property is the whole interface proposition of that machine. It lost to text files. It is still the property.
+
+**Source:** lispm, 2016-10-13, [12705010](https://news.ycombinator.com/item?id=12705010), on [12703498](https://news.ycombinator.com/item?id=12703498). DonHopkins, 2014-06-14, [7893060](https://news.ycombinator.com/item?id=7893060), on [7878679](https://news.ycombinator.com/item?id=7878679).
+
+> The Symbolics UI of the REPL/Listener would allow you to interact with the 2d/3d graph as it were Lisp data, which it actually is underneath.
+
+> When Lisp Machine programmer look at a screen dump, they see a lot more going on behind the scenes than meets the eye.
+
+**Why it did not happen then.** The machines were expensive and the companies died. What survived in other Lisps was a text repl with better coloring. Presentations, the CLIM idea that an output value is an input value, remained a toolkit inside a community. A screen dump of a modern environment is a picture of text. The object is gone, and the people who remember it are explaining a dump.
+
+**What changed.** A swarm can rebuild the property without rebuilding the hardware. The test is not "does it feel like Genera." The test is identity. The thing you click is the value you would have gotten by evaluating, and a mutation through the click is a mutation of that value, and a dump of the screen is not sufficient to restore the session unless the objects come with it. That last clause is the Don Hopkins sentence made into a check: a dump that is only pixels fails.
+
+**A real crack.** A listener. Values include numbers, lists, and a small graph. Clicking a node yields the node, not a string that parses to something like the node. Editing the node changes the value a later evaluation sees. A test harness does this without a person, through the same operations the pointer would invoke. A UI that screenshots text and re-parses it fails. The object is the identity between the picture's handles and the heap. Nostalgia is not in the log.
+
+**What it opens.** Realtalk's papers and Oberon's text as further "the thing displayed is the thing" systems, with a shared test. A debugger that is not a view. And a way to explain those machines to someone who was not there, using a check instead of a memoir.
+
+### 55. Persistence that knows what it is allowed to forget
+
+Orthogonal persistence, taken naively, remembers everything, and that is how the ratchet happens. A 2022 comment on the Phantom thread says the split between persistent and ephemeral is already too coarse. Window positions should survive, and they should also be resettable when they have gone rotten, and the reset should not take the document with it. The commenter has never seen a framework or an operating system support that fine-grained choice, the conditions under which a reset from a corrupted state is allowed, per kind of data. It is strange to him that this is missing, because every desktop has the bug the missing feature would be for.
+
+**Source:** jonathanstrange, 2022-02-10, [30285120](https://news.ycombinator.com/item?id=30285120), on [30283864](https://news.ycombinator.com/item?id=30283864).
+
+> The distinction between persistent and ephemeral state may be too coarse-grained. In many applications like preference systems and object persistence more fine-grained distinctions are needed. As a typical example, miscellaneous data like window positions, sizes, and settings can and should be reset under certain conditions in desktop applications, but they still need to be persistent. There is a need for systems of default values & conditions that regulate when resets from corrupted states are allowed and when resets are executed for certain types of data (but not for others). I've never seen a framework or OS-support such fine-grained persistence and failure management.
+
+**Why it did not happen then.** Persistence research argued about whether to persist, because that argument is clean. The argument about what may be forgotten, and when, is a pile of policies, and a pile of policies looks like a settings dialog rather than a result. So the systems that persisted persisted too much, and the systems that did not persist lost the window position, and nobody published the policy language in between.
+
+**What changed.** The policy is a type, or it is nothing. A swarm can write the conditions as predicates and the harms as tests. Phantom's ratchet (find 36) is the untyped end of this. This find is the type.
+
+**A real crack.** A heap of objects, each with a persistence policy: document, window position, cache, a secret that must not survive. A corruption event on the window position. The checker asserts the document is byte-identical, the window position has returned to its default, the cache may be gone, and the secret is gone. A policy that resets the document fails. A system with only two states, persisted and not, fails the battery by being unable to express the window. The object is the policy language and the battery. "I've never seen" is the sentence the green log retires.
+
+**What it opens.** A save-game format that can forget a camera angle without forgetting the world. A Smalltalk image that can shed a rotten morph. And a way to talk about backups that is not "keep everything": a policy, a harm, a predicate, a diff.
+
+### 56. The whole new MUD, whose world commits
+
+LambdaMOO proved that a shared text world could be a social place, and that the programming language of the place was the point. Twenty years of rewrites followed. One of them, described by its author on HN in 2023, states the design he was not willing to give up. World state changes inside a transaction. Input, output, and mutation happen in that context. At commit, conflicts are resolved. He had tried "the whole new thing" before, and kept fragments, and this time started from an existing foundation so the exciting changes would have something to stand on. The exciting change is the one the sentence names. A world is a database. A moment is a commit. Two players who touch the same fact do not silently clobber, and the clobber is not avoided by a lock the user never sees. It is resolved, and the resolution is part of the world.
+
+**Source:** cmrdporcupine, 2023-09-23, [37625860](https://news.ycombinator.com/item?id=37625860), on [37624400](https://news.ycombinator.com/item?id=37624400).
+
+> Re: world state / transactions -- yeah, basically all I/O and mutations happen in a transactional context, and then at commit time conflicts are resolved
+
+**Why it did not happen then.** MUDs shipped the shared world and a lock, or no lock, because the players were few and the tick was the transaction. A real conflict story (two people pick up one object, two edits to one description, a spell and a logout) is a test suite nobody writes down while they are also writing a game. The rewrites that aimed at it stayed small. The comment is an author still in the middle of the aiming.
+
+**What changed.** The sentence is short enough to be a spec. A swarm can generate the conflicts. The social physics of a MUD, the drama manager's verbs, and the culture generator's history all want the same commit rule: a mutation is real when it commits, and a conflict has a named resolution, and a replay of the same inputs yields the same commits.
+
+**A real crack.** A tiny world, two agents, a pile of racing actions. The log of commits is deterministic given the inputs and the resolution rule. A race that the implementation "resolves" by dropping one action without a recorded decision fails. A build that locks the whole world for each action, so conflicts cannot arise, fails, because the test requires a true conflict and a recorded resolution. The object is the commit log. The prose of the world can be dull. The log cannot be.
+
+**What it opens.** Scuttlebutt's feeds and a game server as the same commit problem. A drama whose social facts cannot tear. And a MUD you can replay, which is the property every later virtual world claims in the trailer and almost none of them log.
+
+### 57. 3-Lisp, the tower where you hand the interpreter a new control structure
+
+In any language there are forms you cannot write as functions, because a function evaluates its arguments and the form exists in order not to. OR is the textbook case. Brian Cantwell Smith's 3-Lisp, and the reflective tower around it, is the proposal that you can still write them, if you can hand code to the interpreter and ask it to run that code on your behalf. A person who worked on it for Smith at PARC in the early 1980s showed up on the 2022 HN thread, when the tower was posted again, and stated the proposition that simply. It has a mathematical elegance. It makes you think about what an execution even is. Then, as these things do, it remained a paper people are delighted to see reposted.
+
+**Source:** gumby, 2022-08-27, [32616396](https://news.ycombinator.com/item?id=32616396), on [32614795](https://news.ycombinator.com/item?id=32614795).
+
+> So fun to see this — I worked on 3-Lisp for Brian at PARC back in the early 1980s. A simple way to state the proposition is: in any language there are things you cannot write in the language itself: they have to be supplied by your interpreter (or the compiler generated code which is "interpreted" by the CPU). For example you can't write OR because if the first case is true the second case is not evaluated — you can't write that as a function. But you know: if you know what your interpreter is written in, what if you could pass some code to it to execute on your behalf? You could write new kinds of control structures (beyond the standard IF, OR, etc). It has a mathematical elegance and really makes you think about the semantics of programming language execution.
+
+**Why it did not happen then.** Reflective towers are easy to get wrong and hard to want on a deadline. Mainstream languages grew the control structures they needed by adding them to the compiler, which is the thing the proposition says is a smell. The people who had worked on the tower went on to other work. A repost in 2022 is how it survives: delight, and no implementation anyone is on the hook for.
+
+**What changed.** A small interpreter is a weekend, and a swarm can spend the week after on the property that makes it a tower and not a macro system. The property is levels. Code at level n can reify level n and hand something to level n+1, and the something runs with the interpreter's authority over evaluation, and a test can see that an argument was not evaluated. OR written by the user, which does not evaluate the second branch, is the witness gumby names.
+
+**A real crack.** An interpreter with an explicit tower, finite and deep enough to write OR, IF, and one stranger control form (a loop that the standard forms cannot express without re-evaluating). A battery: OR does not evaluate the second argument when the first is true, and a probe in that argument does not fire. A user-defined form does the same. A macro that cheats by being special-cased in the interpreter, rather than by being code handed up, fails the "who supplied this" log. The object is the tower and the probe log. Elegance is the comment's word. The probe is the check.
+
+**What it opens.** Nuprl's extrinsic view and a language whose control forms are libraries. A debugger that is just a level. And the metareflection programme, in a small enough machine that a person can watch a level hand work to the level above and see the probe not fire.
+
+### 58. Utility fog, matter as a volumetric display of whatever program is running
+
+Utility fog is the proposal that a volume of tiny robots, linked, is a material. The shape of a wall is whatever the program currently says the shape is. The robots are three-dimensional pixels. Kragen, in 2012, brings it up to correct a smaller idea. Someone had said walls controlled by software. He says the interesting version is not a wall with a computer in it. The interesting version is a wall that is the computer's current frame, and that can be a different object in seconds. The 2016 story title that points at the same idea does not hedge: this could be the technology that changes the world. The story has no discussion under it. The idea has been "could" for a long time.
+
+**Source:** kragen, 2012-04-23, [3877093](https://news.ycombinator.com/item?id=3877093), on [3871846](https://news.ycombinator.com/item?id=3871846). The unhedged title, 2016-03-22, [11335108](https://news.ycombinator.com/item?id=11335108): "Why “utility fogs” could be the technology that changes the world (2012)".
+
+> I think he meant more than simply "your walls are controlled by software". Think of Utility Fog: your walls could be made of hundreds of little robots linked together, and can be reconfigured to a different shape in seconds under the control of software. The robots are sort of like three-dimensional pixels; the shape they assume at any given moment is just the shape that the currently running software gives them.
+
+**Why it did not happen then.** A fog of robots is a hardware programme, and the hardware programme did not start. The software question, which can be asked first, was not asked. If the shape is a frame of a program, then the program needs a language, a collision model, a failure model for a dead robot, and a check that the frame the program asked for is the frame the fog became. None of that requires a robot. It requires a simulator nobody staffed, because the essay was about the world changing.
+
+**What changed.** Claytronics (find 9) is the neighbor that already has a catom story. Fog is the continuous version: not a shape you assemble from modules with faces, but a volume whose density and stiffness are a field. A GPU can step a field. A swarm can write the language that emits frames. The world-changing claim can stay in the title. The crack is the frame.
+
+**A real crack.** A volume of particles linked to their neighbors. A program emits a shape each tick: a wall, a chair, a duct. The simulator's shape matches the program's shape to a tolerance, including a tick where one percent of the particles are dead and the shape still holds or honestly fails. A program that "reconfigures" by teleporting particles fails. A shape that intersects itself fails. The object is the frame log. No robot is purchased. The title's "could" becomes a property of a simulator: the shape changed in the number of ticks the program said, or it did not.
+
+**What it opens.** A building that is a program, which is not "proved building control" and is a material. Claytronics' catoms as the discrete cousin with the same frame log. And a game whose level geometry is a process, so a door is not an object, a door is a frame the fog passed through.
+
+### 59. The engineer who was told to finish the job
+
+In 1974 a paper gave the pieces of a computer inside Conway's Life: the wires, the gates, the ticks. Then it stopped. The authors wrote that from there it was just engineering to construct an arbitrarily powerful, if slow, computer, and that the engineer had been given the tools, so let him finish the job. A 2018 comment on the Wang-tile thread quotes that shrug and sets it beside Wang tiles, which with the right set become a one-dimensional cellular automaton stacked in rows: set one row and the rest of the rows are determined by local rules. Turing completeness of tiles was known in the 1970s. The computer inside the tiles, and the computer inside Life, remained things an unnamed engineer was supposed to finish. The shrug is the labour theory of this whole catalogue, said out loud, in a paper, fifty years ago.
+
+**Source:** progval, 2018-04-20, [16889204](https://news.ycombinator.com/item?id=16889204), on [16888041](https://news.ycombinator.com/item?id=16888041), quoting the 1974 paper.
+
+> Yes, with a right set of Wang tiles, once you set a row, there is only one solution for each of the other row, and they can be built using local rules. So it's really like a 1D cellular automaton if you put each time step of the automaton on top of each other. ... there is a paper from 1974 has all the building blocks, but the authors got lazy: "From here on, it is just a matter of engineering to construct an arbitrarily powerful (albeit slow) computer. Our engineer has been given the tools - let him finish the job"
+
+**Why it did not happen then.** "Just engineering" meant a large, dull, error-prone construction with no theorem left to win. The people who like theorems had finished. The people who like construction had other machines to build, ones that were fast. Life computers were eventually made, by hobbyists, decades later, and they are demonstrations. A general compiler from a small language onto Life, or onto a Wang-tile row, with a proof that the tiling implements the steps, is the job the sentence names. It stayed a sentence.
+
+**What changed.** A swarm is the engineer the paper was too lazy to be. The tools are better: a checker, a GPU to run the vast slow computer for a few steps, a proof assistant to show that the gadget library simulates a gate. The job is still large. Largeness is no longer a reason to stop at the shrug.
+
+**A real crack.** A gadget library for one substrate, Life or a fixed Wang set. A tiny language of circuits. A compiler onto the substrate. For each test circuit, the substrate's evolution matches the circuit's steps, at the scale the gadgets require, checked by hashing the relevant region rather than by looking at a poster. A gadget that only works in the poster and fails in composition fails the library. The object is the compiler and the hashes. "Arbitrarily powerful" is witnessed by a circuit the compiler was not specially taught. Slow is allowed. Unfinished is not.
+
+**What it opens.** The 29-state constructor (find 29) as the same kind of job, tape and all. A hobby of embedding computers in strange media, finally with a regression suite. And a usable reply to the next paper that ends by handing the tools to an unnamed engineer.
+
+### 60. Napier88, the persistent language whose store cried out and died
+
+Napier88 was a persistent programming language from St Andrews. Persistence was not a library. The store was the language's air. A student who was there, and did not use it himself, remembers the sound of the people who did. Frequent cries that the persistent store had been corrupted, followed by rebuilding it from source. He is careful: that may indict the implementation and not the language. The department around it was doing pure research, including a theorem prover written in Prolog whose user interface was also Prolog. They were, in his memory, less good at the practical business of keeping a store intact. The language is now a PDF on HN with two comments. The cry is the comment that matters.
+
+**Source:** david-given, 2016-02-28, [11190621](https://news.ycombinator.com/item?id=11190621), on [11187571](https://news.ycombinator.com/item?id=11187571).
+
+> Well, I went to St.Andrews during the Napier days. I didn't use Napier myself, but some of my colleagues did, and there were frequent cries of 'aaargh! My persistent store has been corrupted!' followed by rebuilding it from source. But that's not really a criticism of the language itself, merely the implementation, and I didn't have enough experience on it to usefully comment. The university was deeply into pure research, doing stuff like pure research on garbage collectors and theorem provers in Prolog (one of the lecturers wrote a theorem prover package for the Mac that we used a lot. It was all in Prolog. INCLUDING THE USER INTERFACE).
+
+**Why it did not happen then.** A persistent language that loses the store has lost the only argument for persistence. Rebuilding from source is the file-based world winning by default. The research was real and the engineering of the store was not, by the witness of the people in the room. The idea did not get a second implementation good enough to retire the cry. Orthogonal persistence came back later under other names and met the ratchet instead of the cry, which is a different failure of the same wish.
+
+**What changed.** The cry can be a test. A store that claims persistence has to survive the harms that produced the cry: a crash, a bug, a half-written update. Rebuilding from source is the failing control. The fine-grained policies of find 55 and the Phantom ratchet of find 36 are the rest of the suite. Napier88 is the ancestor that tells you the suite is not optional.
+
+**A real crack.** A small persistent language, store included. A battery of crashes at ugly moments. After each crash the store either comes back consistent with a named commit, or the run is red. A run that "recovers" by replaying a source dump the test did not provide fails. A corruption the checker cannot see, because the store has no checksum of its own invariants, fails. The object is the crash log. The cry is the oracle. When the log is green, the cry has been answered, which is more than the PDF has.
+
+**What it opens.** A genealogy of persistent languages with one shared ordeal, instead of a sequence of essays. A theorem prover whose UI and whose proofs live in the same store and survive the same crashes, which is the St Andrews combination taken seriously. And a warning, already worded, against calling an implementation a language.
+
 
 

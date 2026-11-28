@@ -930,8 +930,6 @@ The rows below are the census data. They also supply the names abbreviated by ID
 | 35:59 | World as compact generative theory | M D Q C H U |
 | 35:60 | Fantasy-world expressiveness laboratory | M D C G H L |
 
-## 2. Shapes
-
 ### Census totals
 
 These counts were computed mechanically from the 838 rows above. To avoid reprinting thousands of titles, the **named rows above are the membership lists**: a find belongs to exactly the categories in its final column, and the examples below make each category concrete. Thus `H=479` means the 479 named rows carrying `H`, not a sample or an estimate. `C` is deliberately broad: an independent oracle or exhaustive finite checker counts; it does **not** mean that 763 finds need Lean, a STARK, or a general proof assistant.
