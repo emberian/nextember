@@ -797,3 +797,17 @@ Opens with a correction worth keeping: the story that players killed all of Ulti
 - 60. Offline does not mean nonexistent
 - 61. Demoscene artists design the GPU too
 - 62. Law is executable, local, and player-run
+
+## Correction (ember, 2026-11-27 late)
+
+The pattern noted above under the Astra files, "two worlds an instrument cannot tell apart, plus the
+observation that separates them", is the hunter's habit and not a property of the finds. Ember: "i'm pretty
+sure that's ai rlvr braindamage, to bro everything looks like an eval." Astra wraps every find in a held-out
+set, a blinded scorer, a baseline and a referee; four of its five files do it on every entry. The coordinator
+counted one model's framing five times and called it convergence. What is reliable in the Astra files is the
+quoted post and what its author wanted; the experiment around it is Astra's. Kimi's equivalent tic is "an
+obend dialect proved in Lean, lowered to GPU and RTL". When counting recurrences, count families, and count
+what the original poster wanted.
+
+The round-two brief (`substrate/00-BRIEF.md`) carries the same mistake as one of its examples of machinery.
+The Claude entry was sent a correction mid-run; the Astra, Kimi, Devin and Grok runs could not be.
