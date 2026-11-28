@@ -12,6 +12,7 @@ cp "$HOME"/ember/INDEX.md "$HOME"/ember/sig-v2-protocol-up-architecture-bible-20
 $R --exclude 2026-11-22-sig-v1-critical-audit.md --exclude 2026-11-22-scp-containment-catalog.md --exclude LINK-VENTURES-DEMO-AND-BUILD-HOT-AUDIT.md --exclude audits/ "$HOME/sig/sig-v2-docs/" "$N/sig/sig-v2-docs/"
 $R "$HOME/sig/ember-steers-packet/" "$N/sig/ember-steers-packet/"
 cp "$HOME/dev/whatember/PROGRAM-2026-11-27-end-of-month-campaign.md" "$N/campaign/00-first-draft-rejected.md"
+mkdir -p "$N/substrate"; $R --exclude run/ "$HOME/ember/shared-substrate-2026-11-27/" "$N/substrate/"
 S="$HOME/ember/ember-spirit"
 cp "$S/EMBER-SPIRIT.md" "$S/SKILL.md" "$S/spirit.mjs" "$S/spirit.py" "$S/EXTRACTOR-AUDIT.md" "$S/VERIFY-REPORT.json" "$N/ember-spirit/"
 $R --exclude cofounder-and-peer-collision.md "$S/slices/" "$N/ember-spirit/slices/"

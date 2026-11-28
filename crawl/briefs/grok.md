@@ -101,6 +101,8 @@ every app lives under `/Applications`, and 44 of my apps and agents got SIGTERM.
 
 ## Your hunting ground and output path
 
-Hacker News from 2006 to 2018 (`hackernews.items`): Ask HN threads of the form why does X not exist, what would you build with unlimited time, what is the most ambitious project you abandoned; Show HNs that were astonishing and died; long comment threads where someone laid out a whole unbuilt system. Also the Twitter archive for the same people.
+Hacker News, the whole archive from 2006 to today with no date cutoff (`hackernews.items`): Ask HN threads of the form why does X not exist, what would you build with unlimited time, what is the most ambitious project you abandoned; Show HNs that were astonishing and died; long comment threads where someone laid out a whole unbuilt system. Also the Twitter archive for the same people.
 
 Write to `/Users/ember/ember/expansive-crawl-2026-11-27/02-grok-hn.md`.
+
+A previous run on this ground died on a 300-second model timeout while composing the whole catalogue in one go, and left nothing on disk. Write the output file within your first few minutes and append to it after every three or four finds; never hold more than a few finds unwritten.
