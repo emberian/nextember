@@ -41,8 +41,9 @@ def strip(o):
     return o
 json.dump(strip(json.load(open(p))),open(p,"w"),indent=2)
 PY
-# First wave: each terminal's own account of where it got to (HORSESHIT.md), its README, and EXCITEMENTS.md where one exists.
+# wave1/ is a frozen snapshot of each terminal's own account after the first evening (2026-11-27); not re-collected.
+# Second wave: each repository's current README, HORSESHIT.md and EXCITEMENTS.md.
 for r in ochevidnost alchemy orthogonal gorodok casaudit strongfield saltwater launchloop nexus magmatter dislocation toposophy femtosecond noreaction starkeeper sentient-rights turchin feasnum; do
-  mkdir -p "$N/wave1/$r"
-  for f in HORSESHIT.md README.md EXCITEMENTS.md; do [ -f "$HOME/dev/$r/$f" ] && cp "$HOME/dev/$r/$f" "$N/wave1/$r/$f"; done
+  mkdir -p "$N/wave2/$r"
+  for f in HORSESHIT.md README.md EXCITEMENTS.md; do [ -f "$HOME/dev/$r/$f" ] && cp "$HOME/dev/$r/$f" "$N/wave2/$r/$f"; done
 done

@@ -18,17 +18,26 @@ proposed and never built. A second round asked which of the finds were promising
 the ones worth having a terminal open on, and eighteen of them became repositories, each with its sources, one
 hard first problem, and a Gemini session working on it with leave to call in other model families.
 
-The first wave ran for about two and a half hours. Every session then wrote down what in its own work is still
-fake (`HORSESHIT.md`). The second wave has not started: each session is getting a long outside review of where its
-ambition shrank and which inherited assumptions it never questioned, and ember decides what is sent.
+**First wave** (the evening of the 27th, about two and a half hours): each session worked largely alone and then
+wrote down what in its own work was still fake. See `wave1/`.
 
-Everything said below about results is the sessions' own account. Nobody outside a session has rebuilt its code or
-re-derived its numbers, and several lanes had arithmetic slips caught mid-run. Read figures as claims with an
-address. The code is at `github.com/emberian/<name>`; each session's own account is in `wave1/<name>/`.
+**Second wave** (04:26 to 06:10 on the 28th): each session got a long outside review of where its ambition had
+shrunk and which inherited assumptions it had never questioned, and a change of mode: the Gemini session conducts,
+GPT-6.2 Astra does most of the building in several passes, and other families review blind. Both quotas ran out
+at about 06:10. One harvester per repository then moved finished work onto the main branches and recorded what it
+had seen evidence for. **Start at `wave2/README.md`: it is the current state.**
+
+**Now:** paused on quota. Several workers and build-box jobs are still running with nobody to collect them, a few
+branches are unmerged because merging them needs a decision, and several merged trees have never been built as a
+whole. `wave2/README.md` lists these per project.
+
+Everything said about results is the sessions' own account unless marked as seen by a harvester. Nobody outside
+has re-derived the numbers. Read figures as claims with an address. The code is at `github.com/emberian/<name>`.
 
 ## The eighteen
 
-For each: the question, what the first wave reports, and what is open next.
+For each: the question, what the **first wave** reported, and what was then open. Most of the "next" lines below
+were taken up in the second wave; see `wave2/README.md` for what happened.
 
 ### Mathematics, logic and languages
 
@@ -191,7 +200,9 @@ See `wave1/README.md` for these in more detail, and for what went wrong in the f
 
 ## What is in this repository
 
-- `wave1/` : each terminal's `HORSESHIT.md` and README, and a summary across all eighteen.
+- `wave2/` : the current state: what each terminal did in the second wave, with each repository's current README
+  and `HORSESHIT.md`.
+- `wave1/` : a frozen snapshot after the first evening: each terminal's `HORSESHIT.md` and README, and a summary.
 - `terminals/` : the one-page starting notes written before the repositories existed.
 - `crawl/` : the hunting runs. Each catalogue gives its finds with a source thread and a quote; `crawl/00-BRIEF.md`
   is what they were asked. Dates, counts and later-literature claims outside the quotes are unchecked.

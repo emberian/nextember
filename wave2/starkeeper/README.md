@@ -1,0 +1,66 @@
+# starkeeper
+
+Stellar evolution and megastructure continuum mechanics with an engineer in the loop: heat it, spin it, lift it, move it, take it apart.
+
+Orion's Arm describes stars and substellar bodies as managed hardware: starboost (heating or reflecting flux onto a star to change what it does), starlifting, stellification by dropped black hole, black-hole accretion forges, mirror- and wind-swarm stellar engines, self-gravitating orbital rings, and the Matrioshka hypernode that disassembles the star first. `starkeeper` checks every physical claim against primary astrophysics literature and puts explicit boundary conditions, implicit source terms, finite-element and spectral solvers, reaction networks, and feedback controllers directly into **MESA (`r26.04.1`)**, **`GYRE 8.1`**, **`pynucastro 3.2`**, **`REBOUND 5.2`**, **`SciPy 1.18`**, and **`scikit-fem 12.0`** to measure what these systems actually do—and what a distant observer sees.
+
+---
+
+## Repository Map & Principal Results
+
+### 1. Foundations, Audits & Framing
+- [`START.md`](START.md) & [`TERMINAL.md`](TERMINAL.md): problem framing and session rules.
+- [`sources/`](sources/) & [`sources/VERIFICATION.md`](sources/VERIFICATION.md): the nine Orion's Arm finds collected on 2026-11-27 in [nextember](https://github.com/emberian/nextember), verified against primary papers (Huston & Wright 2022; Scoggins & Kipping 2023; Guillot 2010; Ritter, Zhang & Kolb 2000; Tannock et al. 2021; Ostriker 1999; Bellinger et al. 2023; Walker & Wardle 2019; Horatschek & Petroff 2008) and complete archival forum threads.
+- [`HORSESHIT.md`](HORSESHIT.md) & [`reviews/`](reviews/): active model approximations and external/cross-family critiques—including the Wave 1 external review ([`reviews/01-claude-wave1-review.md`](reviews/01-claude-wave1-review.md)), GPT-6.2 Astra's control-surface framing critique ([`reviews/02-astra-framing-critique.md`](reviews/02-astra-framing-critique.md)), and the Wave 2 task briefs ([`reviews/wave2-briefs/`](reviews/wave2-briefs/)).
+
+### 2. Managed Stellar Evolution, Transfer Functions & `GYRE` Asteroseismology
+- [`INTERVENTIONS.md`](INTERVENTIONS.md), [`STARBOOST_AND_HUSBANDRY.md`](STARBOOST_AND_HUSBANDRY.md), [`mesa/`](mesa/), [`scripts/`](scripts/), & [`results/`](results/):
+  - Implicit MESA `r26.04.1` hooks ([`mesa/src/run_star_extras.f90`](mesa/src/run_star_extras.f90)) and 30 extracted evolutionary tracks ([`results/tracks/`](results/tracks/), [`results/summary.csv`](results/summary.csv), [`results/figures/`](results/figures/)).
+  - **Steady heat flux on a $1\,M_\odot$ star**: photospheric irradiation erases the solar convective envelope by $2.0\,F_\odot$, saturates post-transient radius expansion near $1.50\,R_\odot$, and perturbs core fusion by $\lesssim 1.4\%$; radiative-zone deposition ($\Sigma_{\rm dep}=10^9\,\mathrm{g\,cm^{-2}}$) expands $R$ to $1.635\,R_\odot$ ($2.444\,R_\odot$ at TAMS).
+  - **Passive mirror tests**: direct MESA rerun of Huston & Wright (2022) $1\,M_\odot, f=0.50$ (`R = 1.203 R_sun` at $+100\,\mathrm{Myr}$, `1.509 R_sun` at TAMS, matching their Fig. 8 rather than their $>3\times$ prose); $0.25\,M_\odot$ M-dwarf polar sail ($s_{\rm eff}=0.85$) shifts open-equator $T_{\rm eff}$ by $+4.5\%$ ($3{,}716 \to 3{,}882\,\mathrm{K}$) while cutting core fusion by $76\%$.
+  - **Closed-loop Lazarus husbandry & Sirius A spin-lifting**: PI isoluminosity/isoirradiance regulation extending $1\,M_\odot$ main-sequence life to $9.09\text{–}10.68\,\mathrm{Gyr}$, and spinning/lifting $2.063\,M_\odot$ Sirius A into a $0.241\,M_\odot$ convective red dwarf.
+- [`SOLAR_PLANT_AND_FAST_LIFTING.md`](SOLAR_PLANT_AND_FAST_LIFTING.md) & [`plant_and_lifting/`](plant_and_lifting/) *(GPT-6.2 Astra)*:
+  - **Live `GYRE 8.1` asteroseismology** ([`plant_and_lifting/seismology.md`](plant_and_lifting/seismology.md), [`plant_and_lifting/gyre_comparison.csv`](plant_and_lifting/gyre_comparison.csv)): at $8.50\,\mathrm{Gyr}$ ($M = 0.875\,M_\odot, L = 0.9827\,L_\odot$), the kept Lazarus star matches its $2.00\,\mathrm{Gyr}$ progenitor's luminosity to $0.055\%$, yet its depleted core ($\mu_c = 1.252$ vs. $0.704$, central sound-speed inversion peaking at $0.091\,R$) halves the core-sensitive ratio $r_{02}$ at $2466\,\mu\mathrm{Hz}$ (**`0.0436` vs. `0.0984`**, $>18\sigma$ at *Kepler* precision), contracts dipole period spacing by $2.5\times$ (**`787 s` vs. `1949 s`**), and creates **13 mixed modes** below $500\,\mu\mathrm{Hz}$.
+  - **Matched-mesh solar Bode/step plant driver & fusion-funded sub-$\tau_{\rm KH}$ stripping** ([`plant_and_lifting/response.md`](plant_and_lifting/response.md), [`plant_and_lifting/fast_lifting.md`](plant_and_lifting/fast_lifting.md), [`plant_and_lifting/mesa_plant/`](plant_and_lifting/mesa_plant/)).
+
+### 3. Planetary & Solar Stellification in MESA
+- [`STELLIFICATION.md`](STELLIFICATION.md) & [`stellification/`](stellification/) *(GPT-6.2 Astra)*:
+  - MESA `r26.04.1` Bondi-cavity central black-hole engine ([`stellification/mesa_jupiter/src/run_star_extras.f90`](stellification/mesa_jupiter/src/run_star_extras.f90)) implementing radiative-Eddington, Bellinger convective-maximum, and Caplan–Bellinger–Santarelli photon-trapping closures, correcting a $M_\odot$-vs-grams `M_center` unit bug in the released Bellinger et al. (2023) routine, and verifying photo-restart mass/energy conservation to $1.2\times 10^{-14}$ ([`stellification/results/solar_bellinger_fig2.csv`](stellification/results/solar_bellinger_fig2.csv)).
+  - Coreless $1\,M_{\rm J}$ and $30\,M_{\rm J}$ MESA planetary cooling workdirs, high-pressure Rosseland opacity checks, Galilean satellite illumination geometry, and Ostriker (1999) Mach-dependent dynamical-friction capture/settling ([`stellification/ostriker_settling.py`](stellification/ostriker_settling.py), [`stellification/capture_sweep.py`](stellification/capture_sweep.py)).
+
+### 4. Black-Hole Micro-Disc Nucleosynthesis (`pynucastro`)
+- [`DWIZ_NUCLEOSYNTHESIS.md`](DWIZ_NUCLEOSYNTHESIS.md) & [`dwiz/`](dwiz/) *(GPT-6.2 Astra)*:
+  - **Continuous interval ceiling on single-pass pure-$\mathrm{H}$ burning** ([`dwiz/weak_bound.md`](dwiz/weak_bound.md), [`dwiz/weak_bound.csv`](dwiz/weak_bound.csv)): `35`-digit outward-rounded `mpmath` + `pynucastro 3.2.0` JINA REACLIB proof over $M_{\rm BH} \in [10^{15}, 10^{32}]\,\mathrm{kg}$, $\dot m \in [10^{-3}, 100]$, $\alpha \in [10^{-3}, 0.3]$, and Kerr spin $-1 < a < 1$ bounding single-pass $pp < 6.09\times 10^{-9}$ and $pep < 2.49\times 10^{-6}$ per baryon without assuming any thermal branch (bypassed only on a collapsar-class $\dot m \sim 3\times 10^{12}$ electron-capture NDAF branch).
+  - **Torus mass-inventory bottleneck & isotopic yields** ([`dwiz/yield_table.csv`](dwiz/yield_table.csv), [`dwiz/torus_budget.csv`](dwiz/torus_budget.csv), [`dwiz/sensitivity_notes.md`](dwiz/sensitivity_notes.md)): holding $\mathrm{H}$ for $1.4\times 10^7\,\mathrm{s}$ at $10^{21}\,\mathrm{kg}$ fits only $0.33\,\mathrm{g}$ in the annulus; unselective single-pass processing of $2\%$-CNO Jovian gas loses $13{,}275\,\mathrm{kg\,s}^{-1}$ of incoming metals into the hole compared to atmospheric sorting, whereas a $78\,\mu\mathrm{s}$ pure-$^4\mathrm{He}$ ring yields $186\,\mathrm{kg\,s}^{-1}$ of new $A\ge 12$ material.
+
+### 5. $10^{13}\,\mathrm{yr}$ Disassembled-Star Storage (`REBOUND` & Stellar Husbandry)
+- [`HYPERNODE_STORAGE.md`](HYPERNODE_STORAGE.md) & [`hypernode/`](hypernode/) *(GPT-6.2 Astra)*:
+  - **Donor inventory from MESA**: the $4.57\,\mathrm{Gyr}$ $1\,M_\odot$ model holds $0.6704\,M_\odot$ of $^1\mathrm{H}$ ($6.94\times 10^{-3}\,L_\odot$ over $10^{13}\,\mathrm{yr}$ via fusion; $1\,L_\odot$ for $10^{13}\,\mathrm{yr}$ radiates $0.676\,M_\odot c^2$, exceeding thin-disc Kerr efficiency and expanding homologous orbits $3.09\times$).
+  - **Galactic-disk passive no-go vs. halo window** ([`hypernode/flyby_notes.md`](hypernode/flyby_notes.md), [`hypernode/secular_notes.md`](hypernode/secular_notes.md)): for a 16-body $0.0625\,M_\odot$ hierarchical binary tree with outward-rounded interval secular clearances ($\ge 9.05\times 10^{-4}\,\mathrm{AU}$), `30,000` `REBOUND IAS15` disk encounter histories require $a_{\rm out} \le 0.96\,\mathrm{AU}$ for $99\%$ survival while gravitational-wave inspiral over $10^{13}\,\mathrm{yr}$ requires $a_{\rm out} \ge 2.40\,\mathrm{AU}$ (no passive disk solution; median repair $\Delta v = 375\,\mathrm{m\,s}^{-1}$). In the Galactic halo at $a_{\rm out} = 8.64\,\mathrm{AU}$, `10,000/10,000` histories survive (`95%` lower bound `0.99963`).
+  - **Operating husbandry fleet**: 8 pairs of ($0.080\,M_\odot$ hot-start M-dwarf burner + $0.045\,M_\odot$ brown-dwarf reserve) integrated in `IAS15` (`|\Delta E/E| = 2.2\times 10^{-13}$) supply $4\times 10^{-4}\,L_\odot$ for $>10^{13}\,\mathrm{yr}$ with $<0.33\%$ mass-loss expansion.
+
+### 6. Rings, Shellworlds, Propulsion Swarms & Megastructure Optics
+- [`STRUCTURES_AND_ENGINES.md`](STRUCTURES_AND_ENGINES.md) & [`structures/`](structures/) *(GPT-6.2 Astra)*:
+  - **Rogue Ring (`scipy.special`)**: shear stiffness $23.4\text{–}59.7\,\mathrm{GPa}$ kills the $m = 83{,}600$ bead ($260\,\mathrm{GPa}$ at $ka=0.025$), *but* at Bear's $70.6\,\mathrm{yr}$ period the $1.12\,\mathrm{TPa}$ hoop compression Euler-buckles the ring globally in **$4.00\,\mathrm{yr}$ ($n=3$ out-of-plane)** and **$7.45\,\mathrm{yr}$ ($n=2$ in-plane)** even at $E = 1\,\mathrm{TPa}$. At the $17.60\,\mathrm{yr}$ fluid equilibrium, a local $20{,}615\,\mathrm{km}$ causal controller (`9.73 s` delay vs `50.8 s` margin) holds $3.02\,\mathrm{cm}$ RMS surface ripple for **$7.12\times 10^{27}\,\mathrm{W}$ ($18.6\,L_\odot$)**.
+  - **Shellworld nonlinear FE (`scikit-fem`)**: proves every compliant passive shell has an unstable $l=1$ centering mode; shows OA's $10\,\mathrm{km}$ foam core crushes below $2.21\,\mathrm{MPa}$; traces $1/r^2$ Riks imperfection paths (`R/t=100, delta/t=0.1` $\to$ $60.0\text{–}70.6\%$ knockdown), giving maximum centered passive $1\,g$ diameters of **$12.5\,\mathrm{km}$ (steel), $33.2\,\mathrm{km}$ (Ti), $162\,\mathrm{km}$ (SiC), and $275\,\mathrm{km}$ (diamond)**, plus an active $300.2\,\mathrm{km}$ SiC design ($499\,\mathrm{GW}$).
+  - **Wind-deflecting swarm engine (`REBOUND IAS15` + C force callback)** & **Daidarabotchi / Argus optics** ([`structures/swarm_formation.md`](structures/swarm_formation.md), [`structures/optics.md`](structures/optics.md)).
+
+---
+
+## State after the second wave (2026-11-28)
+
+The numbers in sections 2 to 6 come from four GPT-6.2 Astra leads (merged in 3613a61, 7078af1, f5a1896 and 62a2452), briefed and integrated by a Gemini supervising session. Unless noted, they are reported by the session and were not re-derived during integration. Spot checks that do match a committed file: the halo flyby survival (`hypernode/flyby_halo8.csv`: 10,000 histories, 0 lost, lower 95% bound 0.99963), the single-pass pp ceiling (`dwiz/weak_bound.csv`, all-spin row: 6.02e-9 per baryon, pep 2.46e-6), and the ring controller power (`structures/ring_control.json`: 7.12e27 W). The four branches were merged without a combined build or test run.
+
+Unfinished at harvest time:
+- **Solar Bode/step plant (5a).** Six matched-mesh cases reached max age and their raw MESA histories are in [`plant_and_lifting/plant/runs_matched/`](plant_and_lifting/plant/runs_matched/) (prep, prep_heat, seed_452, flat_100, flat_10000000, lift_100). The rest of the sweep was still running on persvati, and no transfer function has been extracted yet. `response.md` describes the method and links `bode_heat.csv`, `bode_lift.csv`, `plant_models.csv`, `step_response.csv` and `feedback_summary.csv`, none of which exist yet.
+- **Fusion-funded sub-tau_KH stripping (5b).** The MESA sweep (`plant_and_lifting/fast/`) was on its first case (tau = 1e5 yr, no back-heating). There are no results yet.
+- **Jovian Bondi stellification matrix (5c).** The MESA matrix (`stellification/mesa_jupiter/matrix/run_matrix.py`: Jupiter and brown-dwarf hosts by seed mass by accretion closure, plus one spinning case) was on its first case, `jupiter_ceres_bellinger`. Section 3's MESA numbers are for the solar Bellinger comparison and the cooling hosts, not for a stellified Jupiter.
+- **GYRE natural twins.** Refined-grid comparisons for kept, progenitor and mass_twin are in [`plant_and_lifting/seismic/refined/`](plant_and_lifting/seismic/refined/). The hr_twin model was still evolving.
+
+Also added during integration: `plant_and_lifting/plant/warmup.csv`, `hypernode/storage_tracks.csv` and `stellification/results/first_return.csv` (outputs of the committed scripts, left on persvati), plus the two wave-1 Astra reports in `reviews/00-gpt-6.2-astra-wave1-*.md`.
+
+---
+
+## Relation to Sister Repositories
+
+`starkeeper` is an astrophysics and continuum-mechanics repository and stands apart from the distributed capability-OS repositories in [whatember](https://github.com/emberian/whatember), intersecting mathematically with **[obend](https://github.com/emberian/obend)** and **[spice-smt-bench](https://github.com/emberian/spice-smt-bench)** where interval/Taylor-model flowpipe enclosures (`taylor-model@1`) and polynomial Lyapunov/CBF certificates (`sos-lyapunov-cbf@1`) apply to long-horizon secular orbit bounds (`hypernode/secular_bounds.csv`) and non-minimum-phase stellar control plants.
