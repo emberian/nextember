@@ -1,3 +1,11 @@
+i figured we'd mine some old forum/wiki/etc posts, also some Russian-language sources (i am interested in learning that language).
+this is just a batch of somewhat arbitrary "open"(-ended) problems to grind agents against while evaluating some agent methodologies and harnesses.
+otherwise, this is the sorta stuff that i would have been interested in reading about on slashdot or whatever.
+
+as usual with AI agents in 2026, it's a lot of clownshow.
+
+(end human text -- preserve! now begin clanker text:
+
 # nextember
 
 What ember is exploring next, and where each exploration currently stands. A working collection, not a plan.
