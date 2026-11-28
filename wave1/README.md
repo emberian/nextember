@@ -43,10 +43,12 @@ figure as a claim with an address, not a result.
 
 ### Physics you can compute
 
-- **strongfield** (chemistry in huge magnetic fields). A London-orbital quantum chemistry code in Rust that matches a
-  2026 benchmark to nine decimals, after showing the paper mislabelled its basis set. Kills the lore that magnetic
-  white dwarfs host exotic bonding (fields too low, temperatures too high). Above two to four electrons it falls
-  back to a method it knows is off by 25 to 49 percent.
+- **strongfield** (chemistry in huge magnetic fields). A London-orbital quantum chemistry code in Rust. It reports
+  matching a 2026 benchmark to nine decimals after showing the paper mislabelled its basis set. *Checked by a
+  reviewer:* the rows it matched are field-free, so that match never exercises the field-dependent part; the one
+  test that does (a helium dimer across the field) was still failing; and the reaction study it was built for was
+  committed but never run. Kills the lore that magnetic white dwarfs host exotic bonding (fields too low,
+  temperatures too high).
 - **saltwater** (the salt-water rocket, steady state only). Continuous-energy Monte Carlo puts Zubrin's bare pipe
   at k = 0.008, two orders from critical. Finds three internal inconsistencies in the 2024 Cambridge 1D model and
   notes that "2 mol% salt" is 39 percent salt by weight, so pure-water properties are wrong throughout. Its own

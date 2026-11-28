@@ -75,8 +75,8 @@ between tokens; and a ternary-weight model, which turns every tile into addition
 ### Physics that can be computed
 
 **strongfield** : What chemistry exists in magnetic fields strong enough to reshape atoms?
-*So far:* a quantum chemistry code with field-dependent orbitals, matching a 2026 benchmark to nine decimals after
-showing the paper mislabelled its basis set. The lore that magnetic white dwarfs host exotic bonding fails on
+*So far:* a quantum chemistry code with field-dependent orbitals. Its nine-decimal benchmark match is on
+field-free rows only, and its one heavily field-dependent test was still failing. The lore that magnetic white dwarfs host exotic bonding fails on
 field strength and temperature.
 *Next:* the thing nobody has computed: a reaction transition state and rate in a strong field, and mixed-element
 chains with barriers to swapping and breaking. Needs analytic gradients, correlation beyond four electrons, basis
