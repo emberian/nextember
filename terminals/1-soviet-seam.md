@@ -19,3 +19,12 @@ to fill and the automation that fills it.
 
 **First texts:** a chapter of Kolmogorov and Fomin; the statements (not proofs) of the Kourovka ♯ problems,
 whose editors ask in arXiv 1401.0300 for confirmation or refutation; the first pages of Arnold's Problems.
+
+**Added from `crawl/41-claude-soviet.md` (69 finds, Russian sources quoted in Russian):** find 1 has Glushkov's
+own 1970 criterion (the evidence engine is good enough when average proof length matches textbooks, then
+monographs, then papers), from nevidal.org's manifesto page. Neighbours worth a look from this terminal: 56
+(Mel'čuk's explanatory combinatorial dictionary: lexical functions for every Russian word, a few hundred
+entries published in Vienna in 1984, stopped by labour alone); 36 (Novikov–Adian checked, and Adian's
+unpublished n ≥ 101); 37 (Kourovka, Dniester and Sverdlovsk notebooks as one formal object); 39–42 (Medvedev's
+logic of finite problems, Esenin-Volpin's feasible numbers, Shanin's algorithm, Maslov); 46–47 (semantic
+programming; ПРИЗ and УТОПИСТ).

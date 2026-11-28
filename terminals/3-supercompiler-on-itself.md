@@ -16,3 +16,8 @@ specialisation one wanted. This is where the Moscow and Pereslavl attempts stall
 
 **What to pick first:** the object language. Refal itself, a first-order functional core, or the language the
 supercompiler is written in from day one.
+
+**Added from `crawl/41-claude-soviet.md`:** find 8, Ershov's mixed computation in Novosibirsk, with Bulyonkov's
+memoir (computer-museum.ru/books/n_ershov/2_ershov_sv.htm): a generated analyser beat the handwritten one,
+which never had all its errors rooted out. Find 16 is Turchin; refal.botik.ru and his "Cybernetic Foundation
+of Mathematics" are listed as unmined.
