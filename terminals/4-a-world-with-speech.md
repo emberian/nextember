@@ -19,3 +19,12 @@ keeps a record of what a party perceived (`substrate/07-claude.md`).
 
 **First hard problem:** the per-inhabitant percept log and what a spoken utterance is in it: phoneme lattice,
 not text, so accent and metre survive.
+
+**Added from the Carbon reader (`promising/02-carbon-ltu-hn.md`, item 8; unverified):** two generations of
+interactive drama failed in complementary ways. Crawford's Storytron drowned authors (every verb multiplied
+scripts across roles) and players disliked building sentences from menus; his toolkit is open
+(github.com/storytron/swat) and his post-mortem and Laura Mixon's production notes are on erasmatazz.com.
+Language-model villages produce fluent talk with no tie to what a character could know. The proposal: an
+event-sourced record under the speech, so a character can colour, evade or commit a logged lie, and can never
+state what is outside what it witnessed, was told or deduced; learner speech in Russian (aspect, hearsay
+markers мол, якобы, говорят) parses back into typed questions and commitments.
